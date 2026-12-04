@@ -6,7 +6,7 @@
  * SSR-safe: all DOM access is guarded by `typeof window` checks.
  */
 
-import { signal, computed } from "sinwan/reactivity";
+import { signal, computed, untrack } from "sinwan/reactivity";
 import type { Signal, Computed } from "sinwan/reactivity";
 import type { SinwanComponent } from "sinwan/component";
 import type {
@@ -32,16 +32,21 @@ function hasTrueFlag(value: object, key: string): boolean {
   return key in value && (value as Record<string, unknown>)[key] === true;
 }
 
+/** A dynamic `import(…)` in a function's source (kept as is by bundlers and minifiers). */
+const DYNAMIC_IMPORT = /\bimport\s*\(/;
+
 /**
- * True for explicit `lazy()` factories, `_SinwanLazy` brands, and zero-arg
- * `() => import(...)` loaders. `cc` components and functions that take props
- * are not treated as lazy importers.
+ * True for `lazy()` factories (`_SinwanLazy` brand) and for zero-argument
+ * functions whose body has a dynamic `import(…)` (`() => import("./Page")`).
+ * Any other function is a component: a `cc` component, a function taking
+ * props, or a plain zero-argument component. A loader without `import(…)`
+ * (`() => fetchModule()`) needs `lazy()`.
  */
 export function isLazyComponent(comp: unknown): comp is LazyComponent {
   if (typeof comp !== "function") return false;
   if (hasTrueFlag(comp, "_SinwanComponent")) return false;
   if (hasTrueFlag(comp, "_SinwanLazy")) return true;
-  return comp.length === 0;
+  return comp.length === 0 && DYNAMIC_IMPORT.test(Function.prototype.toString.call(comp));
 }
 
 /** Mark a dynamic import factory as a lazy route component. */
@@ -68,11 +73,14 @@ export class Router {
   private readonly _path: Signal<string>;
   private readonly _searchParams: Signal<URLSearchParams>;
   private readonly _matched: Computed<MatchedRoute | null>;
+  private readonly _pathView: Computed<string>;
   private readonly _params: Computed<Record<string, string>>;
   private readonly lazyCache = new Map<string, SinwanComponent>();
   private readonly lazyErrors = new Map<string, unknown>();
   private readonly lazyInflight = new Map<string, Promise<SinwanComponent>>();
   private readonly _lazyTick: Signal<number>;
+  /** Lazy routes hydrated by suspending: their outlet key ignores the load status. */
+  private readonly hydratedLazy = new Set<string>();
   private popstateHandler: (() => void) | null = null;
   private readonly scroll: RouterScroll;
   /** Bumped per navigation so a stale pending hash reveal is dropped. */
@@ -135,6 +143,8 @@ export class Router {
       return matched ?? null;
     });
 
+    this._pathView = computed(() => this._path.value);
+
     this._params = computed(() => {
       const matched = this._matched.value;
       return matched ? matched.params : {};
@@ -146,6 +156,8 @@ export class Router {
         const url = window.location.pathname + window.location.search;
         this._path.value = normalizePath(url);
         this._searchParams.value = extractSearchParams(url);
+        this.hydratedLazy.clear();
+        this.retryFailedLazyRoutes();
       };
       window.addEventListener("popstate", this.popstateHandler);
 
@@ -177,7 +189,7 @@ export class Router {
   }
 
   private bumpLazyTick(): void {
-    this._lazyTick.value = this._lazyTick.value + 1;
+    this._lazyTick.value = this._lazyTick.peek() + 1;
   }
 
   /** Reactive counter bumped when a lazy load succeeds or fails. */
@@ -197,8 +209,8 @@ export class Router {
   }
 
   /**
-   * Start a lazy import if needed. Does not retry a stored error
-   * (the outlet keeps showing the error UI until navigation or prefetch).
+   * Start a lazy import if needed. Does not retry a stored error: the outlet
+   * shows the error UI until the route is navigated to again (or prefetched).
    */
   ensureLazy(cacheKey: string, loader: LazyComponent): void {
     const state = this.peekLazy(cacheKey);
@@ -211,21 +223,22 @@ export class Router {
     loader: LazyComponent,
   ): Promise<SinwanComponent> {
     this.lazyErrors.delete(cacheKey);
-    const pending = loader()
-      .then((mod) => {
+    // The load leaves `lazyInflight` before the tick, so readers of the tick
+    // see "ready" or "error", never a stale "loading".
+    const pending = loader().then(
+      (mod) => {
+        this.lazyInflight.delete(cacheKey);
         this.lazyCache.set(cacheKey, mod.default);
-        this.lazyErrors.delete(cacheKey);
         this.bumpLazyTick();
         return mod.default;
-      })
-      .catch((err: unknown) => {
+      },
+      (err: unknown) => {
+        this.lazyInflight.delete(cacheKey);
         this.lazyErrors.set(cacheKey, err);
         this.bumpLazyTick();
         throw err;
-      })
-      .finally(() => {
-        this.lazyInflight.delete(cacheKey);
-      });
+      },
+    );
     this.lazyInflight.set(cacheKey, pending);
     pending.catch(() => {
       /* prefetch / outlet consume errors via peekLazy */
@@ -241,6 +254,11 @@ export class Router {
   /** Current path signal (for fine-grained reactivity). */
   get pathSignal(): Signal<string> {
     return this._path;
+  }
+
+  /** The current path, read-only (`usePath()`): read `.value`. */
+  get pathComputed(): Computed<string> {
+    return this._pathView;
   }
 
   /** Current matched route (reactive). */
@@ -268,21 +286,71 @@ export class Router {
     return this.routeList;
   }
 
-  /** Navigate to a new path. */
+  /**
+   * Navigate to a new path. A relative `to` (`page`, `../x`, `?q=1`, `#top`)
+   * is resolved against the current URL, as the browser does for a link.
+   */
   navigate(to: string, options: NavigateOptions = {}): void {
-    const normalized = normalizePath(to);
+    const target = this.resolveHref(to);
 
     if (typeof window !== "undefined") {
       if (options.replace) {
-        window.history.replaceState(options.state ?? {}, "", to);
+        window.history.replaceState(options.state ?? {}, "", target);
       } else {
-        window.history.pushState(options.state ?? {}, "", to);
+        window.history.pushState(options.state ?? {}, "", target);
       }
     }
 
-    this._path.value = normalized;
-    this._searchParams.value = extractSearchParams(to);
-    if (options.scroll !== false) this.applyScroll(to);
+    this._path.value = normalizePath(target);
+    this._searchParams.value = extractSearchParams(target);
+    this.hydratedLazy.clear();
+    this.retryFailedLazyRoutes();
+    if (options.scroll !== false) this.applyScroll(target);
+  }
+
+  /** `to` as an absolute in-app URL (`/path?query#hash`). */
+  private resolveHref(to: string): string {
+    if (to.startsWith("/") && !to.startsWith("//")) return to;
+    const base =
+      typeof window !== "undefined"
+        ? window.location.href
+        : `${ROUTER_ORIGIN}${this._path.peek()}${searchString(this._searchParams.peek())}`;
+    const url = new URL(to, base);
+    return url.pathname + url.search + url.hash;
+  }
+
+  /** Forget the load errors of the routes now matched, so the outlet loads them again. */
+  private retryFailedLazyRoutes(): void {
+    let retried = false;
+    // Untracked: `navigate` may run inside an effect.
+    for (let m = untrack(() => this._matched.value) ?? undefined; m; m = m.parent) {
+      if (this.lazyErrors.delete(m.matchedPath)) retried = true;
+    }
+    if (retried) this.bumpLazyTick();
+  }
+
+  /**
+   * Internal (`RouterOutlet`): a lazy route is being hydrated by suspending
+   * on its load. Until the next navigation, its outlet key does not change
+   * with the load status, so the hydrated server DOM is kept (not remounted).
+   */
+  markHydratedLazy(cacheKey: string): void {
+    this.hydratedLazy.add(cacheKey);
+  }
+
+  /** Internal: whether `markHydratedLazy(cacheKey)` holds (until the next navigation). */
+  isHydratedLazy(cacheKey: string): boolean {
+    return this.hydratedLazy.has(cacheKey);
+  }
+
+  /**
+   * The load of a lazy route component (cached, in flight, or started now).
+   * The outlet throws it on the server and while hydrating, so rendering waits.
+   */
+  loadLazy(cacheKey: string, loader: LazyComponent): Promise<SinwanComponent> {
+    const cached = this.lazyCache.get(cacheKey);
+    if (cached) return Promise.resolve(cached);
+    return this.lazyInflight.get(cacheKey) ?? this.startLazyLoad(cacheKey, loader);
   }
 
   /** `scroll: "top"`: jump to the top, then to the `#hash` target once rendered. */
@@ -340,14 +408,7 @@ export class Router {
       return route.component;
     }
 
-    const cacheKey = this.findFullPattern(route) ?? route.path;
-    const cached = this.lazyCache.get(cacheKey);
-    if (cached) return cached;
-
-    const inflight = this.lazyInflight.get(cacheKey);
-    if (inflight) return inflight;
-
-    return this.startLazyLoad(cacheKey, route.component);
+    return this.loadLazy(this.findFullPattern(route) ?? route.path, route.component);
   }
 
   /** Find the full pattern for a route. */
@@ -383,10 +444,19 @@ export class Router {
       this.popstateHandler = null;
     }
     this.scrollToken++;
+    this.hydratedLazy.clear();
     this.lazyCache.clear();
     this.lazyErrors.clear();
     this.lazyInflight.clear();
   }
+}
+
+/** Origin used to resolve relative hrefs without a `window` (any origin works). */
+const ROUTER_ORIGIN = "http://sinwan.local";
+
+function searchString(params: URLSearchParams): string {
+  const query = params.toString();
+  return query ? `?${query}` : "";
 }
 
 /** Join parent and child paths. */

@@ -1,0 +1,33 @@
+# sinwan-router
+
+> The client router for Sinwan apps: routes matched by a radix tree (`/users/:id`, `/files/*path`), nested layouts with `RouterOutlet depth`, lazy routes with prefetch, `Link`/`NavLink` that navigate without a page load, and JSX `<Routes>`/`<Route>`. Router state is Sinwan signals. Read "Rules" before writing routing code.
+
+These files describe the `sinwan-router` package for coding agents. Each file under `agents/` documents one source file (`agents/llms.<name>.txt` ↔ `src/<name>.ts(x)`), and every `dist/*.d.ts` names its doc in its first line. Sinwan itself is documented in `node_modules/sinwan/agents/llms.txt`.
+
+## Rules
+
+- **Provide one router**: `const router = createRouter(routes)` then `provide(RouterKey, router)` in the root component, or wrap the app in `<Routes>` (which creates and provides it). `Link`, `NavLink`, `RouterOutlet` and the hooks must be under it. [router](llms.router.txt), [jsx-routes](llms.jsx-routes.txt)
+- **Nested routes**: a route's `children` join onto its path; its component renders `<RouterOutlet depth={1} />` (depth 2 one level deeper). A layout stays mounted while its children change; a route remounts when its own params change. [components](llms.components.txt)
+- **Read router state where it is used; it stays current**: `{router.path}`, `{router.params.id}`, `{params.id}` (`useParams()`), `{query.get("q")}` (`useSearchParams()`), `{path.value}` (`usePath()`), `{route.value?.route.meta?.title}` (`useRoute()`). Destructuring in the body copies once. Route components get no props. [hooks](llms.hooks.txt)
+- **Route components**: any component (exported ones are `cc` components; a plain zero-parameter function works too). Lazy routes: `component: () => import("./Page.tsx")` (a dynamic `import(…)` in the function) or `lazy(loader)` for any other loader. [router](llms.router.txt)
+- **Links**: `<Link href="/x">` (absolute or relative, resolved like the browser does). Modifier clicks, `target="_blank"`, `download`, other origins and same-page hashes (same path and query) are left to the browser. Your `onclick` runs first and can cancel with `preventDefault()`. `NavLink` sets `class` from `({ isActive })` or `"active"`; active compares paths (query and hash ignored). [components](llms.components.txt), [link-nav](llms.link-nav.txt)
+- **Programmatic**: `useNavigate()` or `router.navigate(to, { replace, state, scroll })`; `router.prefetch(path)` warms a lazy route; navigating to a failed lazy route loads it again. [router](llms.router.txt)
+- **Scroll**: `createRouter(routes, { scroll: "top" })` or `<Routes scroll="top">` opens each page at the top and reveals `#hash` targets. [scroll](llms.scroll.txt)
+- **Server rendering**: pass the request path as `initialPath`, one router per request; lazy routes are awaited on the server and while hydrating, so the page is in the HTML and hydration keeps it (sinwan 2.6.1+). [jsx-routes](llms.jsx-routes.txt), [components](llms.components.txt)
+- **Changes in sinwan-router 2.0.0**: each Pitfalls section ends with what behaved differently before ("Before 2.0.0").
+
+## Routing
+
+- [index](llms.index.txt): every export and its doc
+- [router](llms.router.txt): `createRouter`, `Router`, `lazy`, `isLazyComponent`
+- [components](llms.components.txt): `RouterOutlet`, `Link`, `NavLink`
+- [jsx-routes](llms.jsx-routes.txt): `Routes`, `Route`, `collectRouteDefinitions`, `layoutNodes`
+- [hooks](llms.hooks.txt): `RouterKey`, `useRouter`, `useParams`, `useSearchParams`, `useRoute`, `usePath`, `useNavigate`
+- [types](llms.types.txt): `RouteDefinition`, `MatchedRoute`, `NavigateOptions`, `RouterOptions`, `LazyPeek`
+- [matcher](llms.matcher.txt): the radix tree, `normalizePath`, `extractSearchParams`, `buildPath`
+
+## Internal
+
+- [outlet](llms.outlet.txt): match per depth and the `<Key>` identity
+- [link-nav](llms.link-nav.txt): which clicks the router handles
+- [scroll](llms.scroll.txt): the `scroll: "top"` helpers

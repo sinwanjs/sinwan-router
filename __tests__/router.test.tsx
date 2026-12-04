@@ -10,7 +10,7 @@ const Home = cc(() => <div>Home</div>);
 const About = cc(() => <div>About</div>);
 const UserProfile = cc(() => <div>User</div>);
 
-const lazyComponent = () => Promise.resolve({ default: About });
+const lazyComponent = lazy(() => Promise.resolve({ default: About }));
 const staticComponent = Home;
 
 // ─── Helpers ───────────────────────────────────────────────
@@ -349,9 +349,9 @@ describe("Router — getters", () => {
 
 describe("Router — prefetch with window", () => {
   test("prefetch loads lazy component on client", async () => {
-    const freshLazy = () => Promise.resolve({ default: Home });
+    const freshLazy = lazy(() => Promise.resolve({ default: Home }));
     const lazyRoutes: RouteDefinition[] = [
-      { path: "/fresh-lazy-prefetch-test", component: freshLazy },
+      { path: "/fresh-lazy-prefetch-test", component: lazy(freshLazy) },
     ];
 
     (globalThis as any).window = {
@@ -443,9 +443,9 @@ describe("Router — instance lazy cache", () => {
   test("prefetch and resolveComponent share this router's cache, not another instance", async () => {
     setupWindow();
     try {
-      const loader = () => Promise.resolve({ default: About });
-      const a = new Router([{ path: "/lazy", component: loader }], "/");
-      const b = new Router([{ path: "/lazy", component: loader }], "/");
+      const loader = lazy(() => Promise.resolve({ default: About }));
+      const a = new Router([{ path: "/lazy", component: lazy(loader) }], "/");
+      const b = new Router([{ path: "/lazy", component: lazy(loader) }], "/");
       a.prefetch("/lazy");
       await Promise.resolve();
       await Promise.resolve();
@@ -461,8 +461,8 @@ describe("Router — instance lazy cache", () => {
   test("dispose clears the lazy cache", async () => {
     setupWindow();
     try {
-      const loader = () => Promise.resolve({ default: About });
-      const router = new Router([{ path: "/lazy", component: loader }], "/");
+      const loader = lazy(() => Promise.resolve({ default: About }));
+      const router = new Router([{ path: "/lazy", component: lazy(loader) }], "/");
       router.prefetch("/lazy");
       await Promise.resolve();
       await Promise.resolve();
@@ -480,7 +480,7 @@ describe("Router — instance lazy cache", () => {
       new Promise<{ default: typeof About }>((resolve) => {
         resolveMod = resolve;
       });
-    const router = new Router([{ path: "/lazy", component: loader }], "/lazy");
+    const router = new Router([{ path: "/lazy", component: lazy(loader) }], "/lazy");
     router.ensureLazy("/lazy", loader);
     router.ensureLazy("/lazy", loader);
     expect(router.peekLazy("/lazy").status).toBe("loading");
@@ -493,7 +493,7 @@ describe("Router — instance lazy cache", () => {
   });
 
   test("failed lazy loads surface as error and do not auto-retry from ensureLazy", async () => {
-    const boom = () => Promise.reject(new Error("nope"));
+    const boom = lazy(() => Promise.reject(new Error("nope")));
     const router = new Router([{ path: "/boom", component: boom }], "/boom");
     router.ensureLazy("/boom", boom);
     await waitForLazyStatus(router, "/boom", "error");
@@ -510,7 +510,7 @@ describe("Router — instance lazy cache", () => {
         if (n === 1) return Promise.reject(new Error("once"));
         return Promise.resolve({ default: About });
       };
-      const router = new Router([{ path: "/flaky", component: flaky }], "/");
+      const router = new Router([{ path: "/flaky", component: lazy(flaky) }], "/");
       router.prefetch("/flaky");
       await waitForLazyStatus(router, "/flaky", "error");
       router.prefetch("/flaky");
@@ -528,7 +528,7 @@ describe("Router — instance lazy cache", () => {
         calls += 1;
         return Promise.resolve({ default: About });
       };
-      const router = new Router([{ path: "/lazy", component: loader }], "/");
+      const router = new Router([{ path: "/lazy", component: lazy(loader) }], "/");
       router.prefetch("/lazy");
       await Promise.resolve();
       await Promise.resolve();
@@ -576,7 +576,7 @@ describe("Router — instance lazy cache", () => {
       new Promise<{ default: typeof About }>((resolve) => {
         resolveMod = resolve;
       });
-    const router = new Router([{ path: "/lazy", component: loader }], "/");
+    const router = new Router([{ path: "/lazy", component: lazy(loader) }], "/");
     const first = router.resolveComponent(router.routes[0]!);
     const second = router.resolveComponent(router.routes[0]!);
     resolveMod!({ default: About });

@@ -12,11 +12,9 @@ import { computed } from "sinwan/reactivity";
 import { useRouter } from "./hooks.ts";
 import { isLazyComponent } from "./router.ts";
 import type { Router } from "./router.ts";
-import type { MatchedRoute } from "./types.ts";
-import {
-  shouldInterceptLinkClick,
-  type LinkInterceptOptions,
-} from "./link-nav.ts";
+import type { LazyComponent, MatchedRoute, RouteDefinition } from "./types.ts";
+import { isExternalHref, shouldInterceptLinkClick } from "./link-nav.ts";
+import { normalizePath } from "./matcher.ts";
 import { computeOutletKey, getMatchAtDepth } from "./outlet.ts";
 
 // ─── Link ──────────────────────────────────────────────────
@@ -61,15 +59,35 @@ function linkPassthrough(
   return rest;
 }
 
-function onLinkClick(
-  event: MouseEvent,
-  href: string,
-  router: Router,
-  options: LinkInterceptOptions,
-): void {
-  if (!shouldInterceptLinkClick(event, href, router.path, options)) return;
+/** The router's current in-app URL (`/path?query`), for same-page checks. */
+function currentUrl(router: Router): string {
+  const query = router.searchParams.toString();
+  return query ? `${router.path}?${query}` : router.path;
+}
+
+/**
+ * Click on a `Link`/`NavLink`: the user's `onclick` runs first, so it can
+ * cancel with `event.preventDefault()`; then the router navigates unless the
+ * click is left to the browser. Props are read now (live).
+ */
+function onLinkClick(event: MouseEvent, props: LinkProps | NavLinkProps, router: Router): void {
+  props.onclick?.(event);
+  const href = props.href;
+  if (
+    !shouldInterceptLinkClick(event, href, currentUrl(router), {
+      target: props.target,
+      download: props.download,
+    })
+  ) {
+    return;
+  }
   event.preventDefault();
   router.navigate(href);
+}
+
+function onLinkEnter(event: MouseEvent, props: LinkProps | NavLinkProps, router: Router): void {
+  if (props.prefetch !== false) router.prefetch(props.href);
+  props.onmouseenter?.(event);
 }
 
 function downloadAttr(
@@ -85,37 +103,20 @@ function downloadAttr(
  * Uses the router from context (provide(RouterKey, router)).
  */
 export const Link = cc<LinkProps>((props) => {
-  const {
-    href,
-    prefetch = true,
-    class: cls,
-    children,
-    target,
-    download,
-    rel,
-    onclick,
-    onmouseenter,
-  } = props;
   const router = useRouter();
   const rest = linkPassthrough(props);
   return (
     <a
       {...rest}
-      href={href}
-      class={cls}
-      target={target}
-      download={downloadAttr(download)}
-      rel={rel}
-      onclick={(e: MouseEvent) => {
-        onLinkClick(e, href, router, { target, download });
-        onclick?.(e);
-      }}
-      onmouseenter={(e: MouseEvent) => {
-        if (prefetch) router.prefetch(href);
-        onmouseenter?.(e);
-      }}
+      href={props.href}
+      class={props.class}
+      target={props.target}
+      download={downloadAttr(props.download)}
+      rel={props.rel}
+      onclick={(e: MouseEvent) => onLinkClick(e, props, router)}
+      onmouseenter={(e: MouseEvent) => onLinkEnter(e, props, router)}
     >
-      {children}
+      {props.children}
     </a>
   );
 });
@@ -147,8 +148,14 @@ export type NavLinkProps = {
   onmouseenter?: (event: MouseEvent) => void;
 } & Record<string, unknown>;
 
+/**
+ * Active when the current path is the href's path (query and hash ignored,
+ * trailing slash too) or below it. `/` is active only on `/`.
+ */
 function isNavLinkActive(path: string, href: string): boolean {
-  return path === href || path.startsWith(href + "/");
+  if (isExternalHref(href)) return false;
+  const target = normalizePath(href);
+  return path === target || (target !== "/" && path.startsWith(target + "/"));
 }
 
 function resolveNavLinkClass(
@@ -169,44 +176,24 @@ function resolveNavLinkClass(
  * Uses the router from context.
  */
 export const NavLink = cc<NavLinkProps>((props) => {
-  const {
-    href,
-    prefetch = true,
-    class: cls,
-    children,
-    target,
-    download,
-    rel,
-    onclick,
-    onmouseenter,
-  } = props;
   const router = useRouter();
   const rest = linkPassthrough(props as LinkProps);
   const className = computed(() =>
-    resolveNavLinkClass(
-      cls,
-      isNavLinkActive(router.path, href),
-    ),
+    resolveNavLinkClass(props.class, isNavLinkActive(router.path, props.href)),
   );
 
   return (
     <a
       {...rest}
-      href={href}
+      href={props.href}
       class={className}
-      target={target}
-      download={downloadAttr(download)}
-      rel={rel}
-      onclick={(e: MouseEvent) => {
-        onLinkClick(e, href, router, { target, download });
-        onclick?.(e);
-      }}
-      onmouseenter={(e: MouseEvent) => {
-        if (prefetch) router.prefetch(href);
-        onmouseenter?.(e);
-      }}
+      target={props.target}
+      download={downloadAttr(props.download)}
+      rel={props.rel}
+      onclick={(e: MouseEvent) => onLinkClick(e, props, router)}
+      onmouseenter={(e: MouseEvent) => onLinkEnter(e, props, router)}
     >
-      {children}
+      {props.children}
     </a>
   );
 });
@@ -421,10 +408,43 @@ function resolveOutletNode(
     return <ErrorView error={state.error} />;
   }
 
+  // On the server, and for a route being hydrated (marked by the outlet key
+  // while `hydrate()` runs), wait for the load: the renderer and `hydrate`
+  // retry a component that throws a promise, so the page is in the HTML and
+  // hydration keeps it. In the browser otherwise, show the fallback.
+  if (typeof window === "undefined" || router.isHydratedLazy(cacheKey)) {
+    return <SuspendedRoute router={router} cacheKey={cacheKey} route={route} views={{ error: errorComp }} />;
+  }
   router.ensureLazy(cacheKey, route.component);
   const Fallback = fallback;
   return <Fallback />;
 }
+
+/**
+ * Functions travel inside objects: a zero-argument function prop would be
+ * read as a getter (the loader would be called).
+ */
+interface SuspendedRouteProps {
+  router: Router;
+  cacheKey: string;
+  route: RouteDefinition;
+  views: { error: SinwanComponent<{ error?: unknown }> };
+}
+
+/** A lazy route rendered once its load settles (it throws the load until then). */
+const SuspendedRoute = cc<SuspendedRouteProps>((props) => {
+  const { router, cacheKey, route, views } = props;
+  const state = router.peekLazy(cacheKey);
+  if (state.status === "ready") {
+    const Comp = state.component;
+    return <Comp />;
+  }
+  if (state.status === "error") {
+    const ErrorView = views.error;
+    return <ErrorView error={state.error} />;
+  }
+  throw router.loadLazy(cacheKey, route.component as LazyComponent);
+});
 
 /**
  * RouterOutlet — renders the matched route's component at a given depth.

@@ -1,0 +1,51 @@
+# sinwan-router — types
+
+> Source: src/types.ts · Import: sinwan-router (types only) · Types: dist/types.d.ts
+
+## Purpose
+
+The shared types: route definitions, matches, navigation and router options.
+
+## API
+
+- `RouteDefinition` — `{ path: string; component: RouteComponent; children?: RouteDefinition[]; meta?: Record<string, unknown> }`. `path` is a pattern (`/`, `/users/:id`, `/files/*path`); children's paths are relative to the parent (a leading `/` is ignored, `"/"` is the index route).
+- `RouteComponent` = `SinwanComponent | LazyComponent`.
+- `LazyComponent` — `() => Promise<{ default: SinwanComponent }>`, optionally branded `_SinwanLazy` by `lazy()`.
+- `MatchedRoute` — `{ route, params, path, matchedPath, parent? }`: the deepest match links to its parent route's match; all share the same `params`; `path` is the URL path, `matchedPath` the full pattern of that level.
+- `NavigateOptions` — `{ replace?: boolean; state?: unknown; scroll?: boolean }` (`scroll: false` skips the router's scroll handling once).
+- `RouterScroll` — `"preserve"` (default: leave the scroll) or `"top"` (scroll to the top, or to the `#hash` element once the route rendered; back/forward keep the browser's restoration).
+- `RouterOptions` — `{ initialPath?: string; scroll?: RouterScroll }`.
+- `RouterContextValue` — the shape of the router's public state and methods (`path`, `matched`, `params`, `searchParams`, `navigate`, `prefetch`, `routes`); `Router` has all of it.
+- `LazyPeek` — `{ status: "ready", component } | { status: "error", error } | { status: "loading" } | { status: "idle" }`.
+
+## How it works
+
+Type declarations only; nothing at runtime.
+
+## Examples
+
+```ts
+// any environment (Bun): typed route tables
+import { createRouter, lazy, type NavigateOptions, type RouteDefinition, type RouterOptions } from "sinwan-router";
+import { cc } from "sinwan/component";
+
+const Page = cc(() => null);
+const routes: RouteDefinition[] = [
+  { path: "/", component: Page, meta: { title: "Home" } },
+  { path: "/admin", component: lazy(async () => ({ default: Page })), children: [{ path: "users/:id", component: Page }] },
+];
+const options: RouterOptions = { initialPath: "/admin/users/3", scroll: "top" };
+const router = createRouter(routes, options);
+const replace: NavigateOptions = { replace: true, scroll: false };
+router.navigate("/", replace);
+console.log(router.routes.map((r) => r.path).join(" "), router.matched?.route.meta?.title); // / /admin users/:id Home
+```
+
+## Pitfalls
+
+- `meta` is untyped (`Record<string, unknown>`): narrow it where you read it.
+- Route components receive no props; `RouteComponent` does not describe params.
+
+## Related
+
+- llms.router.txt, llms.jsx-routes.txt

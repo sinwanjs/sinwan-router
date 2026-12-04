@@ -1,0 +1,68 @@
+# sinwan-router — outlet
+
+> Source: src/outlet.ts · Import: internal (used by `RouterOutlet`) · Types: dist/outlet.d.ts
+
+## Purpose
+
+How a `RouterOutlet` at a given depth picks its route and decides when to remount: the identity of the match at that depth, so layouts stay mounted while their children change.
+
+## API
+
+All internal.
+
+- `getMatchAtDepth(matched, depth): MatchedRoute | null` — walks `parent` links to the root and returns level `depth` (0 = top route).
+- `routeIdentity(matched): string` — the pattern of that level with its own params filled in (`/users/:id` → `/users/7`); a wildcard level or a pattern with params it cannot fill uses the whole path. A parent layout's identity ignores its children's params.
+- `computeOutletKey(router, depth): string` — `identity:status` (`sync`, the lazy status `idle`/`loading`/`ready`/`error`, or `hydrated` for a lazy route being hydrated by suspending: computed during `hydrate()` before it loaded, it keeps that key until the next navigation so the hydrated DOM is not remounted), `__notfound__` at depth 0 with no match, `__empty:<depth>` deeper. It reads `router.lazyTick`, so a finished lazy load changes the key.
+
+## How it works
+
+`RouterOutlet` renders `<Key when={() => computeOutletKey(router, depth)}>`: the content remounts only when this key changes.
+
+## Examples
+
+Internal functions; this shows their effect through `RouterOutlet` (a layout keeps its instance while its child changes).
+
+```tsx
+// browser (happy-dom), compiled by sinwan-compiler
+import { RouterKey, RouterOutlet, createRouter, useParams } from "sinwan-router";
+import { onMounted, provide } from "sinwan/component";
+import { mount } from "sinwan/renderer";
+import { nextTick } from "sinwan/reactivity";
+
+const mounts: string[] = [];
+export function Team() {
+  const { team } = useParams();
+  onMounted(() => mounts.push(`team ${team}`));
+  return <section><RouterOutlet depth={1} /></section>;
+}
+export function Member() {
+  const { id } = useParams();
+  onMounted(() => mounts.push(`member ${id}`));
+  return <p>{id}</p>;
+}
+const router = createRouter(
+  [{ path: "/teams/:team", component: Team, children: [{ path: "members/:id", component: Member }] }],
+  "/teams/red/members/1",
+);
+export function App() {
+  provide(RouterKey, router);
+  return <RouterOutlet />;
+}
+mount(App, document.createElement("div"));
+router.navigate("/teams/red/members/2"); // only the member level changes identity
+await nextTick();
+router.navigate("/teams/blue/members/2"); // the team level changes: both remount
+await nextTick();
+router.navigate("/teams/blue/members/2?tab=x"); // a query: no key changes
+await nextTick();
+console.log(mounts.join(", ")); // member 1, team red, member 2, member 2, team blue
+```
+
+## Pitfalls
+
+- Internal: not exported from `sinwan-router`; import paths may change.
+- A query change does not change any key: route components are not remounted for `?sort=…` (derive query values with `computed`).
+
+## Related
+
+- llms.components.txt — `RouterOutlet`

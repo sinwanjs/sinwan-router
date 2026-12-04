@@ -1,0 +1,116 @@
+# sinwan-router — router
+
+> Source: src/router.ts · Import: sinwan-router · Types: dist/router.d.ts
+
+## Purpose
+
+The `Router` holds the current URL as signals, matches it against the route tree, keeps the browser history in sync, and loads lazy route components. `createRouter(routes, options)` makes one; you `provide(RouterKey, router)` so `RouterOutlet`, `Link`, `NavLink` and the hooks find it (or `<Routes>` does both for you).
+
+## API
+
+### `createRouter(routes: RouteDefinition[], options?: string | RouterOptions): Router`
+
+Same as `new Router(routes, options)`. `options`: `{ initialPath?, scroll? }` (llms.types.txt); a string is the initial path (1.0 signature). Without `initialPath` the start is `location.pathname + location.search` in a browser, `/` elsewhere. Every route (children included, their paths joined onto the parent's) is inserted into a radix tree (llms.matcher.txt).
+
+### `class Router`
+
+State (each getter reads a signal or computed, so it tracks inside `computed`, `effect` and getters):
+
+| Member | Value |
+| --- | --- |
+| `path` | the normalized path (no query, no hash): `"/users/42"` |
+| `pathSignal` | the `Signal<string>` behind `path` |
+| `pathComputed` | a read-only `Computed<string>` of the path (what `usePath()` returns) |
+| `matched` | the deepest `MatchedRoute`, with `parent` links up to the root route, or `null` |
+| `matchedComputed` | the `Computed` behind `matched` (what `useRoute()` returns) |
+| `params` | the matched params (`{}` when nothing matches) |
+| `searchParams` | a `URLSearchParams` of the query, new on every navigation |
+| `routes` | every route definition, children included, in insertion order |
+| `lazyTick` | a counter bumped when a lazy load succeeds or fails |
+
+Methods:
+
+- `navigate(to, options?)` — resolves `to` against the current URL like a browser link (`page`, `../x`, `?q=1`, `#top` are relative; `/x` absolute), `history.pushState`s it (or `replaceState` with `{ replace: true }`, `state` as the history state), then updates `path` and `searchParams`. A lazy route of the new match that failed before is loaded again. With `scroll: "top"` (router option) it scrolls to the top, then to the `#hash` element once the route rendered; `{ scroll: false }` skips that once. On the server only the signals change.
+- `prefetch(path)` — starts loading the lazy component of the route `path` matches (browser only; no-op when it is ready or loading).
+- `resolveComponent(route): Promise<SinwanComponent>` — the component of a route, loading it if lazy (shares the cache).
+- `peekLazy(cacheKey): LazyPeek` — `{ status: "ready" | "loading" | "error" | "idle", … }` for a route pattern (`/users/:id`).
+- `ensureLazy(cacheKey, loader)` — starts a load when the key is `idle`.
+- `loadLazy(cacheKey, loader): Promise<SinwanComponent>` — the load of a lazy route (cached, in flight, or started now); the outlet throws it on the server and while hydrating.
+- `markHydratedLazy(cacheKey)`, `isHydratedLazy(cacheKey)` — internal (`RouterOutlet`): a lazy route hydrated by suspending keeps its outlet key until the next navigation.
+- `dispose()` — removes the `popstate` listener and drops the lazy cache (`<Routes>` calls it when it unmounts).
+
+### `lazy(loader: () => Promise<{ default: SinwanComponent }>): LazyComponent`
+
+Marks a dynamic import as a lazy route component (`_SinwanLazy` brand).
+
+### `isLazyComponent(value): value is LazyComponent`
+
+`true` for `lazy(...)` results and for functions with no parameters whose source has a dynamic `import(…)` (`() => import("./Page.tsx")`, kept by bundlers and minifiers). Every other function is a component (a `cc` component, a function taking props, a plain zero-parameter component). A loader without `import(…)` (`() => fetchModule()`) must be wrapped in `lazy()`.
+
+## How it works
+
+- `path` and `searchParams` are signals; `matched` is a `computed` that searches the radix tree and builds the chain from the root route to the leaf (each `MatchedRoute` shares the same `params`); `params` derives from it.
+- In a browser, the constructor listens to `popstate` (back/forward) and updates both signals from `location` (and retries failed lazy routes of the new match).
+- A load leaves the in-flight list before `lazyTick` is bumped, so the outlet shows the component, or the error view, as soon as it settles.
+- Lazy components are cached per route pattern on the router instance: `prefetch`, `RouterOutlet` and `resolveComponent` share one load.
+
+## Examples
+
+```ts
+// any environment (Bun): matching and navigation without a DOM
+import { createRouter } from "sinwan-router";
+import { cc } from "sinwan/component";
+import { computed, effect, nextTick } from "sinwan/reactivity";
+
+const Page = cc(() => null);
+const router = createRouter(
+  [
+    { path: "/", component: Page },
+    { path: "/users/:id", component: Page, meta: { title: "User" } },
+    { path: "/docs", component: Page, children: [{ path: "*rest", component: Page }] },
+  ],
+  { initialPath: "/users/42?tab=posts" },
+);
+
+console.log(router.path, router.params.id, router.searchParams.get("tab")); // /users/42 42 posts
+const title = computed(() => String(router.matched?.route.meta?.title ?? "none"));
+const seen: string[] = [];
+effect(() => {
+  seen.push(`${router.path} ${title.value}`);
+});
+router.navigate("/docs/guide/install");
+await nextTick(); // effects re-run in a microtask
+console.log(router.params.rest, router.matched?.parent?.route.path, seen); // guide/install /docs [ "/users/42 User", "/docs/guide/install none" ]
+```
+
+```ts
+// any environment (Bun): lazy routes share one cache
+import { createRouter, lazy } from "sinwan-router";
+import { cc } from "sinwan/component";
+
+let loads = 0;
+const Admin = lazy(async () => { // no import(): lazy() marks it as a loader
+  loads++;
+  return { default: cc(() => null) };
+});
+const router = createRouter([{ path: "/admin", component: Admin }], "/");
+const route = router.routes[0]!;
+console.log(router.peekLazy("/admin").status); // idle
+const [a, b] = await Promise.all([router.resolveComponent(route), router.resolveComponent(route)]);
+console.log(a === b, loads, router.peekLazy("/admin").status); // true 1 ready
+```
+
+## Pitfalls
+
+- **Lazy loaders without `import(…)` need `lazy()`**: `component: () => fetchModule()` is rendered as a component.
+- **Destructuring router state in a body copies it**: `const { id } = router.params` reads once; read `router.params.id` where it is used.
+- Create one router per app (or per server request). A module-level router on the server is shared by every request.
+- Before 2.0.0: `{router.path}`/`{router.params.x}` in JSX were read once (the compiler did not know the router); any zero-parameter function was taken for a lazy loader; a lazy route failing on its first load showed the loading view forever and never retried on navigation; lazy routes rendered the loading view on the server; relative `to` values were routed as absolute paths; a malformed `%` escape threw while matching; `searchParams` kept the hash in the last value.
+
+## Related
+
+- llms.matcher.txt — how paths match
+- llms.components.txt — `RouterOutlet`, `Link`, `NavLink`
+- llms.hooks.txt — `RouterKey`, `useRouter`
+- llms.types.txt — `RouteDefinition`, `RouterOptions`, `MatchedRoute`
+- llms.scroll.txt — the `scroll: "top"` helpers

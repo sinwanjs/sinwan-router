@@ -2,6 +2,40 @@
 
 All notable changes to **sinwan-router** are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and sinwan-router adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] — Live Router State, Server-Rendered Lazy Routes, Agent Docs
+
+sinwan-router 2.0.0 needs **sinwan >= 2.6.1** and, for reactive router reads in JSX, **sinwan-compiler 1.5.1** (bun-plugin-sinwan / vite-plugin-sinwan).
+
+### Breaking
+
+- **`usePath()` returns a `Computed<string>`** and **`useRoute()` a `Computed<MatchedRoute | null>`**: read `.value` (they used to return the value at mount, so a layout kept the first path). `Router.pathComputed` is the new read-only computed behind `usePath()`.
+- **Lazy loaders are detected by their dynamic `import(…)`**: a zero-parameter function is a lazy loader only when its source has `import(…)` (`() => import("./Page.tsx")`) or it comes from `lazy()`. Any other function is a component, so a plain zero-parameter component no longer crashes the outlet; a custom loader (`() => fetchModule()`) needs `lazy()`.
+- **Peer `sinwan` is `>=2.6.1 <3.0.0`.**
+- Internal `link-nav` helpers take the current URL (`/path?query`) instead of the path.
+
+### Added
+
+- **Agent docs** (`agents/`, shipped in the package): one `agents/llms.<name>.txt` per source file (purpose, every export, how it works, runnable examples, pitfalls) and a root `agents/llms.txt` with the rules for routing code. Every `dist/*.d.ts` starts with a pointer to its doc.
+- **`check:agents`** script and a `prepublishOnly` script (typecheck, agent docs, tests, build); CI runs the agent docs check.
+- `Router.loadLazy(cacheKey, loader)` (the load of a lazy route: cached, in flight, or new); internal `markHydratedLazy`/`isHydratedLazy`.
+
+### Fixed
+
+- **Router state in JSX was read once**: with sinwan-compiler 1.5.1, `{router.path}`, `{router.params.id}`, `{router.searchParams.get("q")}` update on navigation.
+- **The hooks returned values from mount time**: `useParams()` and `useSearchParams()` now return live views (same types: `params.id`, `query.get("q")` read the current URL), `usePath()`/`useRoute()` computeds (see Breaking).
+- **`Link`/`NavLink` read `href` (and `class`, `target`, `rel`, `download`, `prefetch`, handlers) once**: they are read live.
+- **Your `onclick` ran after the navigation**, so `preventDefault()` could not cancel it: it runs first, and the router skips the navigation when it was prevented.
+- **`NavLink` was never active for an href with a query or a trailing slash**: active compares the href's path (query, hash, trailing slash ignored).
+- **A same-page hash link with another query reloaded the page** (`/a?tab=2#x` on `/a?tab=1`): same page now means same path and query, resolved like a browser link.
+- **Relative hrefs were routed as absolute paths** (`navigate("page")` from `/a/b` routed `/page`, the URL said `/a/page`): `navigate` resolves `to` against the current URL.
+- **`searchParams` kept the hash** in the last value (`?tab=api#install` → `"api#install"`).
+- **A malformed `%` escape in a param threw** while matching: the raw segment is kept.
+- **`buildPath` left wildcards unfilled**: `*name` and `*` take the rest of the path.
+- **A lazy route failing on its first load showed the loading view forever**: the load leaves the in-flight list before the tick, so the error view shows.
+- **A failed lazy route never retried on navigation**: navigating to it again (link, `navigate`, back/forward) loads it again.
+- **Lazy routes rendered the loading view on the server**: the outlet throws the load on the server and while hydrating, so renderers wait (the page is in the HTML) and hydration keeps the server DOM (the outlet key of a route hydrated this way stays until the next navigation).
+- **README**: peer range and the hooks section match the code.
+
 ## [1.1.1] — Carzow palette name
 
 ### Changed

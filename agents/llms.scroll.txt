@@ -1,0 +1,61 @@
+# sinwan-router — scroll
+
+> Source: src/scroll.ts · Import: internal (used by the router's `scroll: "top"`) · Types: dist/scroll.d.ts
+
+## Purpose
+
+Small helpers for `scroll: "top"`: read a URL's hash, find the element it names, wait one frame.
+
+## API
+
+All internal.
+
+- `hashFromHref(href)` — the fragment without `#` (`""` when none).
+- `findHashTarget(doc, hash)` — `doc.getElementById` of the percent-decoded hash (the raw hash when decoding fails).
+- `nextFrame(win)` — a promise resolved on the next `requestAnimationFrame`.
+
+## How it works
+
+`Router.navigate` with `scroll: "top"` scrolls to the top, waits for the matched route's lazy components and one frame, then scrolls the hash target into view (a newer navigation cancels the pending reveal).
+
+## Examples
+
+Internal functions; this shows `scroll: "top"` through `navigate`.
+
+```tsx
+// browser (happy-dom), compiled by sinwan-compiler
+import { RouterKey, RouterOutlet, createRouter } from "sinwan-router";
+import { provide } from "sinwan/component";
+import { mount } from "sinwan/renderer";
+
+export function Home() {
+  return <p>home</p>;
+}
+export function Menu() {
+  return <section><h2 id="café">Café</h2></section>;
+}
+const router = createRouter([{ path: "/menu", component: Menu }], { initialPath: "/", scroll: "top" });
+export function App() {
+  provide(RouterKey, router);
+  return <RouterOutlet notFound={Home} />;
+}
+mount(App, document.body);
+const calls: string[] = [];
+window.scrollTo = () => void calls.push("top");
+HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+  calls.push(`into #${this.id}`);
+};
+router.navigate("/menu#caf%C3%A9"); // percent-encoded hash: decoded to find the element
+await new Promise((resolve) => setTimeout(resolve, 50)); // the reveal waits one frame
+router.navigate("/menu", { scroll: false });
+console.log(calls); // [ "top", "into #café" ]
+```
+
+## Pitfalls
+
+- Use `scroll-margin-top` on targets under a sticky header.
+- Back/forward are not handled: the browser restores the scroll position.
+
+## Related
+
+- llms.router.txt — `RouterOptions.scroll`, `NavigateOptions.scroll`

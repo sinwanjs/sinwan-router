@@ -28,7 +28,13 @@ describe("isHashOnlyHref", () => {
     expect(isHashOnlyHref("#top", "/about")).toBe(true);
     expect(isHashOnlyHref("/about#top", "/about")).toBe(true);
     expect(isHashOnlyHref("/about/#top", "/about")).toBe(true);
-    expect(isHashOnlyHref(".#frag", "/about")).toBe(true);
+    expect(isHashOnlyHref("about#frag", "/about")).toBe(true);
+  });
+
+  test("resolves relative hrefs like the browser (`.` is the directory)", () => {
+    // From /about, "." is "/": another page.
+    expect(isHashOnlyHref(".#frag", "/about")).toBe(false);
+    expect(isHashOnlyHref(".#frag", "/docs/")).toBe(true);
   });
 
   test("does not treat a different path with a hash as hash-only", () => {
@@ -36,8 +42,13 @@ describe("isHashOnlyHref", () => {
     expect(isHashOnlyHref("/about", "/about")).toBe(false);
   });
 
-  test("strips query before comparing the hash path", () => {
-    expect(isHashOnlyHref("/about?q=1#top", "/about")).toBe(true);
+  test("same page only with the same query (2.0.0)", () => {
+    expect(isHashOnlyHref("/about?q=1#top", "/about?q=1")).toBe(true);
+    expect(isHashOnlyHref("?q=1#top", "/about?q=1")).toBe(true);
+    // A different (or dropped) query loads another URL: the router handles it.
+    expect(isHashOnlyHref("/about?q=1#top", "/about")).toBe(false);
+    expect(isHashOnlyHref("/a?tab=2#x", "/a?tab=1")).toBe(false);
+    expect(isHashOnlyHref("#top", "/a?tab=1")).toBe(true);
   });
 });
 

@@ -1,0 +1,56 @@
+# sinwan-router — matcher
+
+> Source: src/matcher.ts · Import: sinwan-router · Types: dist/matcher.d.ts
+
+## Purpose
+
+Path matching for the router: a radix tree (one node per path segment) that finds the route for a URL in O(depth) without regular expressions, plus the path helpers the router uses. Exported for tools and tests; apps use it through `createRouter`.
+
+## API
+
+- `createRadixTree(): RadixNode` — an empty root.
+- `radixInsert(root, pattern, data: RouteData)` — adds a pattern: static segments (`users`), params (`:id`), a wildcard (`*` or `*name`, last segment). The same pattern twice replaces the data.
+- `radixSearch(root, path): MatchResult | null` — `{ data, params, matchedPath }` (`matchedPath` is the pattern, `/users/:id`, a wildcard as `/*`). Static children are tried first, then params, then a wildcard, with backtracking: `/users/new` beats `/users/:id`, and a param branch that fails deeper falls back to a wildcard. Param values are URI-decoded (a malformed escape such as `%E0%A4%A` is kept as written); a wildcard's value is the rest of the path (raw), in `params[name]` or `params._wildcard` for a bare `*`, and `""` when nothing remains.
+- `normalizePath(path)` — drops the query and hash, adds a leading `/`, removes a trailing `/` (except the root).
+- `extractSearchParams(url): URLSearchParams` — the query of a URL string (the `#hash` is not part of it).
+- `buildPath(pattern, params)` — replaces `:name` with the encoded value and a wildcard with the rest of the path (`*name` from `params.name`, `*` from `params._wildcard` or empty; each segment encoded, slashes kept); throws `Missing param "name" for pattern "…"`.
+- Types: `RadixNode` (`prefix`, `children`, `isParam`, `paramName`, `isWildcard`, `route`), `RouteData` (any record), `MatchResult`.
+
+## How it works
+
+Segments are split on `/` (empty ones dropped, so `//a` is `/a`). Search walks the tree depth-first, writing params into one object and removing a param again when its branch fails; the result gets a copy.
+
+## Examples
+
+```ts
+// any environment (Bun)
+import { buildPath, createRadixTree, extractSearchParams, normalizePath, radixInsert, radixSearch } from "sinwan-router";
+
+const tree = createRadixTree();
+radixInsert(tree, "/users/new", { name: "new user" });
+radixInsert(tree, "/users/:id", { name: "user" });
+radixInsert(tree, "/files/*path", { name: "files" });
+radixInsert(tree, "/*", { name: "404" });
+
+const show = (path: string) => {
+  const hit = radixSearch(tree, path);
+  return hit ? `${hit.data.name} ${hit.matchedPath} ${JSON.stringify({ ...hit.params })}` : "none";
+};
+console.log(show("/users/new")); // new user /users/new {}
+console.log(show("/users/J%C3%BCrgen/")); // user /users/:id {"id":"Jürgen"}
+console.log(show("/files/a/b.txt")); // files /files/* {"path":"a/b.txt"}
+console.log(show("/nope/deep")); // 404 /* {"_wildcard":"nope/deep"}
+console.log(normalizePath("users/7/?tab=1#top"), extractSearchParams("/s?q=a+b&n=1").get("q")); // /users/7 a b
+console.log(buildPath("/users/:id/posts/:post", { id: "7", post: "a b" })); // /users/7/posts/a%20b
+console.log(buildPath("/files/*path", { path: "docs/read me.md" }), extractSearchParams("/a?x=1#top").get("x")); // /files/docs/read%20me.md 1
+```
+
+## Pitfalls
+
+- Wildcard values are not URI-decoded, param values are.
+- Matching is case-sensitive.
+- Before 2.0.0: a malformed `%` escape threw; `extractSearchParams` kept the hash in the last value (`"/a?x=1#h"` → `"1#h"`); `buildPath` left wildcards unfilled.
+
+## Related
+
+- llms.router.txt — the router built on it

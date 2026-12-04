@@ -74,11 +74,22 @@ function splitSegments(path: string): string[] {
   return path.split("/").filter(Boolean);
 }
 
-/** Extract the search params from a URL string. */
+/** Extract the search params from a URL string (the hash is not part of the query). */
 export function extractSearchParams(path: string): URLSearchParams {
-  const qIdx = path.indexOf("?");
+  const hIdx = path.indexOf("#");
+  const beforeHash = hIdx === -1 ? path : path.slice(0, hIdx);
+  const qIdx = beforeHash.indexOf("?");
   if (qIdx === -1) return new URLSearchParams();
-  return new URLSearchParams(path.slice(qIdx + 1));
+  return new URLSearchParams(beforeHash.slice(qIdx + 1));
+}
+
+/** `decodeURIComponent`, or the raw segment when it is not valid percent-encoding. */
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }
 
 // ─── Radix Insert ──────────────────────────────────────────
@@ -238,7 +249,7 @@ function searchNode(
   // 2) Param children
   for (const child of node.children) {
     if (!child.isParam) continue;
-    params[child.paramName] = decodeURIComponent(seg);
+    params[child.paramName] = decodeSegment(seg);
     const found = searchNode(
       child,
       segments,
@@ -301,22 +312,30 @@ export function createRadixTree(): RadixNode {
 // ─── Build Path (still useful for programmatic URL construction) ─
 
 /**
- * Build a path from a pattern and params.
+ * Build a path from a pattern and params. `:name` takes one encoded segment;
+ * a wildcard (`*name`, or `*` with `_wildcard`) takes the rest of the path,
+ * each segment encoded and the slashes kept.
  *
  * @example
  * ```ts
  * buildPath("/users/:id", { id: "42" });  // "/users/42"
+ * buildPath("/files/*path", { path: "a b/c.txt" });  // "/files/a%20b/c.txt"
  * ```
  */
 export function buildPath(
   pattern: string,
   params: Record<string, string> = {},
 ): string {
-  return pattern.replace(/:(\w+)/g, (_match, name: string) => {
-    const value = params[name];
-    if (value === undefined) {
-      throw new Error(`Missing param "${name}" for pattern "${pattern}"`);
-    }
-    return encodeURIComponent(value);
-  });
+  const missing = (name: string): never => {
+    throw new Error(`Missing param "${name}" for pattern "${pattern}"`);
+  };
+  return pattern
+    .replace(/:(\w+)/g, (_match, name: string) =>
+      encodeURIComponent(params[name] ?? missing(name)),
+    )
+    .replace(/\*(\w*)/g, (_match, name: string) => {
+      const key = name || "_wildcard";
+      const value = params[key] ?? (name ? missing(name) : "");
+      return value.split("/").map(encodeURIComponent).join("/");
+    });
 }

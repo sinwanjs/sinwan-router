@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createRouter } from "../src/router.ts";
+import { createRouter, lazy } from "../src/router.ts";
 import {
   computeOutletKey,
   getMatchAtDepth,
@@ -106,7 +106,7 @@ describe("computeOutletKey", () => {
         resolveMod = resolve;
       });
     const router = createRouter(
-      [{ path: "/lazy", component: loader }],
+      [{ path: "/lazy", component: lazy(loader) }],
       "/lazy",
     );
     const before = computeOutletKey(router, 0);

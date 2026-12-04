@@ -1,20 +1,24 @@
 /**
  * Sinwan Router — Hooks
  *
- * Reactive hooks for accessing router state inside components.
- * Must be called within a component that has a Router in context.
+ * Access the router from components. Call them in a component's body (setup).
+ * What they return stays current: `usePath()` and `useRoute()` are computeds
+ * (read `.value`), `useParams()` and `useSearchParams()` are live views that
+ * read the current URL on every access.
  */
 
 import { inject } from "sinwan/component";
 import type { InjectionKey } from "sinwan/component";
+import type { Computed } from "sinwan/reactivity";
 import type { Router } from "./router.ts";
-import type { RouterContextValue, NavigateOptions } from "./types.ts";
+import type { MatchedRoute, NavigateOptions } from "./types.ts";
 
 /** Injection key for the router instance. */
 export const RouterKey: InjectionKey<Router> = Symbol("sinwan.router");
 
 /**
- * Access the router instance.
+ * Access the router instance. Its getters (`path`, `params`, `matched`,
+ * `searchParams`) read signals: in JSX, `{router.path}` updates.
  *
  * @example
  * ```tsx
@@ -31,48 +35,66 @@ export function useRouter(): Router {
 }
 
 /**
- * Get the current route parameters.
+ * The current route parameters, as a live view: `params.id` reads the
+ * current value (tracked in JSX, `computed` and effects). Destructuring
+ * (`const { id } = useParams()`) copies the value at that moment.
  *
  * @example
  * ```tsx
  * const params = useParams();
- * console.log(params.id);  // "42" for /users/42
+ * return <h1>User {params.id}</h1>;
  * ```
  */
 export function useParams(): Record<string, string> {
-  return useRouter().params;
+  const router = useRouter();
+  return new Proxy(Object.create(null) as Record<string, string>, {
+    get: (_target, key) => (typeof key === "string" ? router.params[key] : undefined),
+    has: (_target, key) => typeof key === "string" && key in router.params,
+    ownKeys: () => Reflect.ownKeys(router.params),
+    getOwnPropertyDescriptor: (_target, key) => {
+      if (typeof key !== "string" || !(key in router.params)) return undefined;
+      return { value: router.params[key], enumerable: true, configurable: true, writable: false };
+    },
+  });
 }
 
 /**
- * Get the current search params (query string).
+ * The current query, as a live `URLSearchParams` view: each call
+ * (`get`, `has`, `getAll`, iteration, `toString`) reads the current URL.
  *
  * @example
  * ```tsx
  * const searchParams = useSearchParams();
- * console.log(searchParams.get("q"));  // "hello" for /search?q=hello
+ * return <p>Results for {searchParams.get("q")}</p>;
  * ```
  */
 export function useSearchParams(): URLSearchParams {
-  return useRouter().searchParams;
+  const router = useRouter();
+  return new Proxy(new URLSearchParams(), {
+    get: (_target, key) => {
+      const current = router.searchParams;
+      const value: unknown = Reflect.get(current, key, current);
+      return typeof value === "function" ? value.bind(current) : value;
+    },
+  });
 }
 
 /**
- * Get the current matched route.
+ * The current matched route (deepest match, `parent` links up), as a
+ * computed: read `route.value` (tracked).
  *
  * @example
  * ```tsx
  * const route = useRoute();
- * if (route) {
- *   console.log(route.path, route.params);
- * }
+ * return <h1>{route.value?.route.meta?.title}</h1>;
  * ```
  */
-export function useRoute() {
-  return useRouter().matched;
+export function useRoute(): Computed<MatchedRoute | null> {
+  return useRouter().matchedComputed;
 }
 
 /**
- * Get a navigate function.
+ * Get a navigate function (bound to the router).
  *
  * @example
  * ```tsx
@@ -87,14 +109,14 @@ export function useNavigate(): (to: string, options?: NavigateOptions) => void {
 }
 
 /**
- * Get the current path.
+ * The current path (no query, no hash), as a computed: read `path.value`.
  *
  * @example
  * ```tsx
  * const path = usePath();
- * console.log(path);  // "/users/42"
+ * return <p>You are on {path.value}</p>;
  * ```
  */
-export function usePath(): string {
-  return useRouter().path;
+export function usePath(): Computed<string> {
+  return useRouter().pathComputed;
 }

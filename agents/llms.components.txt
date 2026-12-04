@@ -1,0 +1,105 @@
+# sinwan-router — components
+
+> Source: src/components.tsx · Import: sinwan-router · Types: dist/components.d.ts
+
+## Purpose
+
+The three components that use the router from context (`provide(RouterKey, router)` or `<Routes>`): `RouterOutlet` renders the matched route at a nesting depth, `Link` navigates on click without a page load, `NavLink` is a `Link` whose class follows whether its href is the current path.
+
+## API
+
+### `RouterOutlet(props: RouterOutletProps)`
+
+| Prop | Default | Meaning |
+| --- | --- | --- |
+| `depth` | `0` | Which level of the matched chain to render: `0` the top route, `1` its child, … A layout route renders `<RouterOutlet depth={1} />` for its children. |
+| `notFound` | built-in styled 404 (shows the path, a home link) | Rendered at depth 0 when nothing matches. Deeper outlets render nothing. |
+| `fallback` | built-in "Loading..." | Rendered while a lazy route loads. |
+| `error` | built-in "Failed to load page" | Rendered with `{ error }` when a lazy route failed. |
+
+`RouterOutletProps` is the type. The component re-renders through a `<Key>` (from `sinwan/control-flow`) keyed by the route at this depth and its own params, so a layout stays mounted when only a child changes, and a route remounts when its own params change (`/users/1` → `/users/2`). Pass components to `notFound`/`fallback`/`error` (a zero-argument arrow is read as a getter: use a named component).
+
+### `Link(props: LinkProps)`
+
+An `<a href>` that, on click, calls your `onclick` first (it can cancel with `event.preventDefault()`), then `router.navigate(href)` on a plain left click (llms.link-nav.txt lists what is left to the browser: other targets, `download`, modifier keys, other origins and schemes, same-page hashes). `prefetch` (default `true`) loads a lazy target on `mouseenter`, before your `onmouseenter`. Every prop is read live: a reactive `href`/`class` updates the `<a>`. `class`, `target`, `download`, `rel`, `onclick`, `onmouseenter`, `children`, and any other attribute (`data-*`, `aria-*`, `style`, `ref`, handlers) are passed to the `<a>`. `LinkProps` is the type (`href: string` required).
+
+### `NavLink(props: NavLinkProps)`
+
+A `Link` whose `class` is computed from the current path: active when the path of `href` (query, hash and trailing slash ignored) is the current path or a parent of it (`/users` is active on `/users/7`; `/` only on `/`; other origins never). `class` is a string (used as is), a function `({ isActive }) => string | false | null | undefined` (`NavLinkClassFunction`, options type `NavLinkClassOptions`), or omitted (an active link gets `"active"`). `NavLinkProps` is the type.
+
+## How it works
+
+- `RouterOutlet` reads the matched chain with `getMatchAtDepth` and the `<Key>` identity with `computeOutletKey` (llms.outlet.txt), which also changes when a lazy load finishes. In the browser, a lazy route shows `fallback` and starts the load, then its component (or `error`). On the server and while hydrating, it renders a component that throws the load instead, so the renderer and `hydrate` wait (sinwan 2.6.1+): the page is in the server HTML, and hydration keeps that DOM. A non-lazy route renders its component without props.
+- `Link`/`NavLink` run your `onclick` before deciding, and your `onmouseenter` after the prefetch.
+
+## Examples
+
+```tsx
+// browser (happy-dom), compiled by sinwan-compiler
+import { Link, NavLink, RouterKey, RouterOutlet, createRouter, useParams, useRouter } from "sinwan-router";
+import { cc, provide } from "sinwan/component";
+import { mount } from "sinwan/renderer";
+import { nextTick } from "sinwan/reactivity";
+
+export function Home() {
+  return <p>home</p>;
+}
+// A route component remounts when its params change: reading them in the body is fine.
+export function User() {
+  const params = useParams();
+  return <p>user {params.id}</p>;
+}
+// A layout stays mounted: `router.path` in JSX stays current.
+export function Shell() {
+  const router = useRouter();
+  return (
+    <div>
+      <nav>
+        <NavLink href="/">Home</NavLink>
+        <NavLink href="/users/1" class={({ isActive }) => (isActive ? "on" : "off")}>Ada</NavLink>
+        <Link href="/users/2">Bob</Link>
+      </nav>
+      <small>{router.path}</small>
+      <RouterOutlet depth={1} />
+    </div>
+  );
+}
+
+const router = createRouter(
+  [{ path: "/", component: Shell, children: [{ path: "/", component: Home }, { path: "users/:id", component: User }] }],
+  "/",
+);
+export function App() {
+  provide(RouterKey, router);
+  return <RouterOutlet />;
+}
+
+const root = document.createElement("div");
+document.body.appendChild(root);
+mount(App, root);
+const text = () => root.textContent;
+console.log(text()); // HomeAdaBob/home
+
+root.querySelectorAll("a")[2]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+await nextTick();
+console.log(text(), location.pathname); // HomeAdaBob/users/2user 2 /users/2
+
+router.navigate("/users/1");
+await nextTick();
+console.log([...root.querySelectorAll("a")].map((a) => a.className || "-").join(" "), text()); // - on - HomeAdaBob/users/1user 1
+```
+
+## Pitfalls
+
+- **Nested routes need an outlet with the right `depth`** in the parent's component; there is no automatic depth.
+- **To cancel a click, call `event.preventDefault()` in your `onclick`**; to navigate somewhere else, call `router.navigate` there and `preventDefault()`.
+- Route components get no props: read params with `useParams()`.
+- The built-in 404, loading and error screens are full-page and styled inline; pass your own `notFound`, `fallback`, `error` to match your app.
+- Before 2.0.0: `href` (and `class`, `target`, …) were read once; your `onclick` ran after the navigation and could not cancel it; `NavLink` was never active for an href with a query or a trailing slash; lazy routes rendered `fallback` on the server.
+
+## Related
+
+- llms.outlet.txt — depth matching and `<Key>` identity
+- llms.link-nav.txt — which clicks are intercepted
+- llms.jsx-routes.txt — `<Routes>` renders a `RouterOutlet` for you
+- llms.hooks.txt — `useParams`, `useRouter`

@@ -2,6 +2,8 @@
  * Link click interception.
  */
 
+import { normalizePath } from "./matcher.ts";
+
 /** Fields read from a click event to decide client-side navigation. */
 export interface LinkClickEvent {
   button: number;
@@ -27,30 +29,30 @@ export function isExternalHref(href: string): boolean {
   return true;
 }
 
-/** True when the href is an in-page hash (no path change). */
-export function isHashOnlyHref(href: string, currentPath: string): boolean {
-  if (href.startsWith("#")) return true;
-  const hashIdx = href.indexOf("#");
-  if (hashIdx === -1) return false;
-  const beforeHash = href.slice(0, hashIdx);
-  if (beforeHash === "") return true;
-  const qIdx = beforeHash.indexOf("?");
-  const pathPart = qIdx === -1 ? beforeHash : beforeHash.slice(0, qIdx);
-  if (pathPart === "" || pathPart === ".") return true;
-  const normalized =
-    pathPart.startsWith("/") ? pathPart : "/" + pathPart;
-  const stripped =
-    normalized.length > 1 && normalized.endsWith("/")
-      ? normalized.slice(0, -1)
-      : normalized;
-  return stripped === currentPath;
+/** Base for resolving hrefs against the current in-app URL (any origin works). */
+const BASE_ORIGIN = "http://sinwan.local";
+
+/**
+ * True when the href only changes the hash of the current page: the same path
+ * and the same query as `currentUrl` (`/path?query`), and a `#fragment`.
+ * Relative hrefs (`#x`, `?q#x`, `page#x`) are resolved against `currentUrl`.
+ */
+export function isHashOnlyHref(href: string, currentUrl: string): boolean {
+  if (!href.includes("#")) return false;
+  const current = new URL(currentUrl, BASE_ORIGIN);
+  const target = new URL(href, current);
+  return (
+    target.origin === current.origin &&
+    normalizePath(target.pathname) === normalizePath(current.pathname) &&
+    target.search === current.search
+  );
 }
 
 /** Whether this click should be handled by the client router. */
 export function shouldInterceptLinkClick(
   event: LinkClickEvent,
   href: string,
-  currentPath: string,
+  currentUrl: string,
   options: LinkInterceptOptions = {},
 ): boolean {
   if (event.defaultPrevented) return false;
@@ -65,6 +67,6 @@ export function shouldInterceptLinkClick(
     return false;
   }
   if (isExternalHref(href)) return false;
-  if (isHashOnlyHref(href, currentPath)) return false;
+  if (isHashOnlyHref(href, currentUrl)) return false;
   return true;
 }

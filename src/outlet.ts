@@ -2,6 +2,7 @@
  * Nested-outlet matching and Key identity.
  */
 
+import { isHydrationMode } from "sinwan/renderer/web";
 import { isLazyComponent } from "./router.ts";
 import type { Router } from "./router.ts";
 import type { MatchedRoute } from "./types.ts";
@@ -47,7 +48,16 @@ export function routeIdentity(matched: MatchedRoute): string {
 
 function lazyStatusSuffix(router: Router, matched: MatchedRoute): string {
   if (!isLazyComponent(matched.route.component)) return "sync";
-  const state = router.peekLazy(matched.matchedPath);
+  const cacheKey = matched.matchedPath;
+  // A lazy route hydrated by suspending keeps one key until the next
+  // navigation, so finishing its load does not remount the server DOM.
+  // Marked here, when the key is first computed during `hydrate()`.
+  if (router.isHydratedLazy(cacheKey)) return "hydrated";
+  const state = router.peekLazy(cacheKey);
+  if (state.status !== "ready" && typeof window !== "undefined" && isHydrationMode()) {
+    router.markHydratedLazy(cacheKey);
+    return "hydrated";
+  }
   return state.status;
 }
 

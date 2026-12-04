@@ -24,12 +24,12 @@ Sinwan Router matches paths with a radix tree (no regex compilation), keeps rout
 ## Why Sinwan Router?
 
 - **Radix-tree matching** — static segments, `:params`, and `*wildcards` in O(depth). Static routes win over params; params win over catch-alls.
-- **Fine-grained reactivity** — `path`, `matched`, `params`, and `searchParams` are signals/computeds. Navigation updates the DOM that reads them.
+- **Fine-grained reactivity** — `path`, `matched`, `params`, and `searchParams` are signals/computeds. `{router.path}`, `{params.id}` and `{path.value}` in JSX update on navigation (sinwan-compiler 1.5.1+ knows the router).
 - **Nested outlets** — parent layouts stay mounted when only a child param changes. Key identity is depth-local, not the full URL.
 - **Lazy routes + prefetch** — `() => import("./Page")` or `lazy(...)`. `Link` prefetch and `RouterOutlet` share one per-router cache.
 - **Browser-safe links** — `Link` leaves `_blank`, `download`, modifier clicks (`ctrl` / `meta` / `shift` / `alt`), external URLs, and same-page hashes to the browser.
 
-Peer dependency: **sinwan >= 1.3.3** (reactive native JSX attributes; `<Key>` remounts when `cache` is omitted).
+Peer dependency: **sinwan >= 2.6.1 &lt; 3.0.0** (suspension on the server and while hydrating, for lazy routes). Use **sinwan-compiler 1.5.1+** (bun-plugin-sinwan / vite-plugin-sinwan) so router reads in JSX are reactive.
 
 ## Install
 
@@ -139,7 +139,7 @@ const router = createRouter([
 - Nested `children` join onto the parent path. A child `path: "/"` is an index route.
 - Route components are not passed params as props. Read them with hooks.
 
-Zero-arg factories (`() => import("./Page")`) are treated as lazy loaders. Functions that take props are treated as components. You can also brand a loader:
+Zero-argument functions with a dynamic import (`() => import("./Page")`) are lazy loaders. Every other function is a component. Wrap any other loader in `lazy()`:
 
 ```ts
 { path: "/admin", component: lazy(() => import("./Admin.tsx")) }
@@ -223,13 +223,16 @@ import {
   usePath,
 } from "sinwan-router";
 
-const params = useParams();           // { id: "42" }
-const search = useSearchParams();     // URLSearchParams
-const path = usePath();               // "/users/42"
-const route = useRoute();             // MatchedRoute | null
+const router = useRouter();           // {router.path}, {router.params.id} stay current in JSX
+const params = useParams();           // live view: {params.id} → "42"
+const search = useSearchParams();     // live URLSearchParams: {search.get("q")}
+const path = usePath();               // Computed<string>: {path.value} → "/users/42"
+const route = useRoute();             // Computed<MatchedRoute | null>: {route.value?.route.meta?.title}
 const navigate = useNavigate();
 navigate("/about", { replace: true });
 ```
+
+Everything the hooks return stays current, also in a layout that stays mounted. Destructuring (`const { id } = useParams()`) copies the value once.
 
 ## Features
 

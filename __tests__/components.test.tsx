@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "sinwan/reactivity";
-import { createRouter } from "../src/router.ts";
+import { createRouter, lazy } from "../src/router.ts";
 import { Link, NavLink, RouterOutlet } from "../src/components.tsx";
 import {
   About,
@@ -148,7 +148,7 @@ describe("Link", () => {
     setupWindow();
     try {
       const router = createRouter(
-        [{ path: "/about", component: () => Promise.resolve({ default: About }) }],
+        [{ path: "/about", component: lazy(() => Promise.resolve({ default: About })) }],
         "/",
       );
       const on = asVNode(
@@ -182,7 +182,7 @@ describe("Link", () => {
     setupWindow();
     try {
       const router = createRouter(
-        [{ path: "/about", component: () => Promise.resolve({ default: About }) }],
+        [{ path: "/about", component: lazy(() => Promise.resolve({ default: About })) }],
         "/",
       );
       let tipOpen = false;
@@ -279,7 +279,7 @@ describe("NavLink", () => {
     setupWindow();
     try {
       const lazyRouter = createRouter(
-        [{ path: "/about", component: () => Promise.resolve({ default: About }) }],
+        [{ path: "/about", component: lazy(() => Promise.resolve({ default: About })) }],
         "/",
       );
       const hover = asVNode(
@@ -299,7 +299,7 @@ describe("NavLink", () => {
     setupWindow();
     try {
       const lazyRouter = createRouter(
-        [{ path: "/about", component: () => Promise.resolve({ default: About }) }],
+        [{ path: "/about", component: lazy(() => Promise.resolve({ default: About })) }],
         "/",
       );
       const off = asVNode(
@@ -432,65 +432,80 @@ describe("RouterOutlet", () => {
   });
 
   test("shows fallback while lazy, then the loaded component after ensureLazy", async () => {
-    const loader = () => Promise.resolve({ default: About });
-    const router = createRouter([{ path: "/lazy", component: loader }], "/lazy");
-    const loading = withRouter(router, () =>
-      asKey(RouterOutlet({ fallback: Loading })).props.children(),
-    );
-    expect(loading?.tag).toBe(Loading);
+    setupWindow();
+    try {
+      const loader = lazy(() => Promise.resolve({ default: About }));
+      const router = createRouter([{ path: "/lazy", component: lazy(loader) }], "/lazy");
+      const loading = withRouter(router, () =>
+        asKey(RouterOutlet({ fallback: Loading })).props.children(),
+      );
+      expect(loading?.tag).toBe(Loading);
 
-    await router.resolveComponent(router.routes[0]!);
-    const ready = withRouter(router, () =>
-      asKey(RouterOutlet({ fallback: Loading })).props.children(),
-    );
-    expect(ready?.tag).toBe(About);
+      await router.resolveComponent(router.routes[0]!);
+      const ready = withRouter(router, () =>
+        asKey(RouterOutlet({ fallback: Loading })).props.children(),
+      );
+      expect(ready?.tag).toBe(About);
+    } finally {
+      teardownWindow();
+    }
   });
 
   test("shows default loading when lazy and no fallback is passed", () => {
-    const router = createRouter(
-      [{ path: "/lazy", component: () => Promise.resolve({ default: About }) }],
-      "/lazy",
-    );
-    const loading = withRouter(router, () =>
-      asKey(RouterOutlet({})).props.children(),
-    );
-    expect(loading?.tag).toBeDefined();
-    if (loading && typeof loading.tag === "function") {
-      (loading.tag as () => unknown)();
+    setupWindow();
+    try {
+      const router = createRouter(
+        [{ path: "/lazy", component: lazy(() => Promise.resolve({ default: About })) }],
+        "/lazy",
+      );
+      const loading = withRouter(router, () =>
+        asKey(RouterOutlet({})).props.children(),
+      );
+      expect(loading?.tag).toBeDefined();
+      if (loading && typeof loading.tag === "function") {
+        (loading.tag as () => unknown)();
+      }
+    } finally {
+      teardownWindow();
     }
   });
 
   test("shows error UI when the lazy import rejects", async () => {
-    const boom = () => Promise.reject(new Error("load-fail"));
-    const router = createRouter([{ path: "/boom", component: boom }], "/boom");
-    withRouter(router, () => asKey(RouterOutlet({ error: Failed })).props.children());
-    await waitForLazyStatus(router, "/boom", "error");
-    const errNode = withRouter(router, () =>
-      asKey(RouterOutlet({ error: Failed })).props.children(),
-    );
-    expect(errNode?.tag).toBe(Failed);
-    if (errNode && typeof errNode.tag === "function") {
-      (errNode.tag as (props: { error?: unknown }) => unknown)({
-        error: new Error("load-fail"),
-      });
-    }
+    setupWindow();
+    try {
+      const boom = lazy(() => Promise.reject(new Error("load-fail")));
+      const router = createRouter([{ path: "/boom", component: boom }], "/boom");
+      withRouter(router, () => asKey(RouterOutlet({ error: Failed })).props.children());
+      await waitForLazyStatus(router, "/boom", "error");
+      const errNode = withRouter(router, () =>
+        asKey(RouterOutlet({ error: Failed })).props.children(),
+      );
+      expect(errNode?.tag).toBe(Failed);
+      if (errNode && typeof errNode.tag === "function") {
+        (errNode.tag as (props: { error?: unknown }) => unknown)({
+          error: new Error("load-fail"),
+        });
+      }
 
-    const defaultErr = withRouter(router, () =>
-      asKey(RouterOutlet({})).props.children(),
-    );
-    expect(defaultErr?.tag).toBeDefined();
-    if (defaultErr && typeof defaultErr.tag === "function") {
-      (defaultErr.tag as (props: { error?: unknown }) => unknown)({
-        error: new Error("load-fail"),
-      });
+      const defaultErr = withRouter(router, () =>
+        asKey(RouterOutlet({})).props.children(),
+      );
+      expect(defaultErr?.tag).toBeDefined();
+      if (defaultErr && typeof defaultErr.tag === "function") {
+        (defaultErr.tag as (props: { error?: unknown }) => unknown)({
+          error: new Error("load-fail"),
+        });
+      }
+    } finally {
+      teardownWindow();
     }
   });
 
   test("prefetch fills the same cache the outlet reads", async () => {
     setupWindow();
     try {
-      const loader = () => Promise.resolve({ default: About });
-      const router = createRouter([{ path: "/lazy", component: loader }], "/");
+      const loader = lazy(() => Promise.resolve({ default: About }));
+      const router = createRouter([{ path: "/lazy", component: lazy(loader) }], "/");
       router.prefetch("/lazy");
       await Promise.resolve();
       await Promise.resolve();

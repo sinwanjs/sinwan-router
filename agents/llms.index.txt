@@ -1,0 +1,42 @@
+# sinwan-router — index
+
+> Source: src/index.ts · Import: sinwan-router · Types: dist/index.d.ts
+
+## Purpose
+
+The package entry: every public export of `sinwan-router`, and the doc that describes it.
+
+## API
+
+| Export | Doc |
+| --- | --- |
+| `createRouter`, `Router`, `lazy`, `isLazyComponent` | llms.router.txt |
+| `createRadixTree`, `radixInsert`, `radixSearch`, `buildPath`, `normalizePath`, `extractSearchParams`, types `RadixNode`, `RouteData`, `MatchResult` | llms.matcher.txt |
+| `Link`, `NavLink`, `RouterOutlet`, types `LinkProps`, `NavLinkProps`, `NavLinkClassOptions`, `NavLinkClassFunction`, `RouterOutletProps` | llms.components.txt |
+| `Routes`, `Route`, `collectRouteDefinitions`, `isRouteElement`, `layoutNodes`, types `RouteProps`, `RoutesProps` | llms.jsx-routes.txt |
+| `useRouter`, `useParams`, `useSearchParams`, `useRoute`, `useNavigate`, `usePath`, `RouterKey` | llms.hooks.txt |
+| types `RouteDefinition`, `RouteComponent`, `LazyComponent`, `MatchedRoute`, `NavigateOptions`, `RouterOptions`, `RouterScroll`, `RouterContextValue`, `LazyPeek` | llms.types.txt |
+
+Internal (not exported): llms.outlet.txt, llms.link-nav.txt, llms.scroll.txt.
+
+## How it works
+
+One ESM entry (`dist/index.js`) compiled with sinwan-compiler, keeping `sinwan/*` imports external: the router uses the app's Sinwan runtime (peer `sinwan >=2.0.0 <3.0.0`).
+
+## Examples
+
+```ts
+// any environment (Bun)
+import * as router from "sinwan-router";
+
+console.log(Object.keys(router).sort().join(" "));
+// Link NavLink Route Router RouterKey RouterOutlet Routes buildPath collectRouteDefinitions createRadixTree createRouter extractSearchParams isLazyComponent isRouteElement layoutNodes lazy normalizePath radixInsert radixSearch useNavigate useParams usePath useRoute useRouter useSearchParams
+```
+
+## Pitfalls
+
+- Install one copy of `sinwan`: a nested copy under sinwan-router gives the router signals and an injection context the app does not share.
+
+## Related
+
+- llms.txt — the rules and the index of every doc

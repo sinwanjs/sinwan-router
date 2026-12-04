@@ -5,7 +5,7 @@ import {
   inject,
   setCurrentInstance,
 } from "sinwan/component";
-import { createRouter, Router } from "../src/router.ts";
+import { createRouter, Router, lazy } from "../src/router.ts";
 import { Route, Routes } from "../src/jsx-routes.tsx";
 import { RouterKey } from "../src/hooks.ts";
 import { findHashTarget, hashFromHref, nextFrame } from "../src/scroll.ts";
@@ -182,7 +182,7 @@ describe("Router scroll option", () => {
         { path: "/", component: Home },
         {
           path: "/docs",
-          component: () => load.promise,
+          component: lazy(() => load.promise),
           children: [{ path: "guide", component: About }],
         },
       ],
@@ -200,7 +200,7 @@ describe("Router scroll option", () => {
     const log = setupWindow("/");
     const load = deferred<{ default: typeof About }>();
     const router = createRouter(
-      [{ path: "/docs", component: () => load.promise }],
+      [{ path: "/docs", component: lazy(() => load.promise) }],
       { scroll: "top" },
     );
     router.navigate("/docs#faq");

@@ -1,0 +1,62 @@
+# sinwan-router — link-nav
+
+> Source: src/link-nav.ts · Import: internal (used by `Link`, `NavLink`) · Types: dist/link-nav.d.ts
+
+## Purpose
+
+Decides whether a click on a `Link` is handled by the router (no page load) or left to the browser.
+
+## API
+
+All internal.
+
+- `shouldInterceptLinkClick(event: LinkClickEvent, href, currentUrl, options?: LinkInterceptOptions): boolean` (`currentUrl`: the router's `/path?query`) — `false` (browser handles it) when the event was already `defaultPrevented`, not a left click (`button !== 0`), with Ctrl/Meta/Shift/Alt, `target` other than `_self`, `download` set, an external href, or a same-page hash href.
+- `isExternalHref(href)` — `//host…`, or a scheme before the first `/` (`https:`, `mailto:`, `tel:`).
+- `isHashOnlyHref(href, currentUrl)` — the href, resolved against `currentUrl` like a browser link, has a `#fragment` and the same path (trailing slash ignored) and query: `#x`, `/docs#api` on `/docs`, `?tab=1#x` on `/a?tab=1`. A different query is a navigation.
+- Types: `LinkClickEvent` (the event fields read), `LinkInterceptOptions` (`{ target?, download? }`).
+
+## How it works
+
+`Link`'s click handler calls your `onclick`, then `shouldInterceptLinkClick` (so a `preventDefault()` in your handler leaves the click alone); on `true` it calls `event.preventDefault()` and `router.navigate(href)`.
+
+## Examples
+
+Internal functions; this shows their effect through `Link`.
+
+```tsx
+// browser (happy-dom), compiled by sinwan-compiler
+import { Link, RouterKey, createRouter } from "sinwan-router";
+import { provide } from "sinwan/component";
+import { mount } from "sinwan/renderer";
+
+const router = createRouter([], "/");
+export function App() {
+  provide(RouterKey, router);
+  return (
+    <nav>
+      <Link href="/about">about</Link>
+      <Link href="/report.pdf" download>report</Link>
+      <Link href="https://example.com/">external</Link>
+    </nav>
+  );
+}
+const root = document.createElement("div");
+document.body.appendChild(root);
+mount(App, root);
+const [about, report, external] = [...root.querySelectorAll("a")];
+const click = (a: Element, init: MouseEventInit = {}) => {
+  const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init });
+  a.dispatchEvent(event);
+  return event.defaultPrevented ? "router" : "browser";
+};
+console.log(click(about!, { metaKey: true }), click(report!), click(external!), click(about!), router.path); // browser browser browser router /about
+```
+
+## Pitfalls
+
+- Internal: not exported from `sinwan-router`.
+- Before 2.0.0: the query was ignored when deciding "same page" (`/a?tab=2#x` on `/a?tab=1` reloaded the page), `.#x` counted as the current page, and `defaultPrevented` was checked before your `onclick` ran.
+
+## Related
+
+- llms.components.txt — `Link`, `NavLink`

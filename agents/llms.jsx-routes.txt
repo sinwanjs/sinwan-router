@@ -1,0 +1,91 @@
+# sinwan-router — jsx-routes
+
+> Source: src/jsx-routes.tsx · Import: sinwan-router · Types: dist/jsx-routes.d.ts
+
+## Purpose
+
+Declare routes in JSX: `<Routes>` collects its `<Route>` children into a router, provides it (`RouterKey`), renders the markup next to the routes (a nav bar) and a `RouterOutlet` after it.
+
+## API
+
+### `Routes(props: RoutesProps)`
+
+`RoutesProps`: `children` (`<Route>` elements, route definition objects, and any other markup), `fallback`, `notFound`, `error` (passed to the outlet, llms.components.txt), `initialPath`, `scroll` (router options, llms.types.txt). It creates the router once at setup (children are read once) and disposes it when it unmounts. Non-route children render before the outlet, in order; they can use `Link`, `NavLink` and the hooks.
+
+### `Route(props: RouteProps): SinwanElement`
+
+A marker element: `path`, `component`, `meta`, and `children` (nested `<Route>` elements, or `RouteDefinition` objects). It renders nothing by itself. `RouteProps` is `RouteDefinition` with JSX children. `ROUTE_TYPE` is its element tag (`Symbol.for("sinwan.router.Route")`).
+
+### Helpers
+
+- `collectRouteDefinitions(children): RouteDefinition[]` — `<Route>` elements and route objects (fragments flattened), nested routes included.
+- `layoutNodes(children): SinwanNode[]` — the other children.
+- `isRouteElement(value)` — `true` for a `<Route>` element.
+
+## How it works
+
+`Route` returns a plain element (`{ tag: ROUTE_TYPE, props }`); `Routes` reads its children once, turns them into `RouteDefinition[]` and calls `createRouter`. Nested `<Route>`s become `children`, paths join onto the parent's (a child `path="/"` is the index route).
+
+## Examples
+
+```tsx
+// any environment, server render (no DOM), compiled by sinwan-compiler
+import { NavLink, Route, Routes, RouterOutlet } from "sinwan-router";
+import { renderToString } from "sinwan/server";
+
+export function Home() {
+  return <p>home</p>;
+}
+export function Settings() {
+  return <p>settings</p>;
+}
+export function AppLayout() {
+  return <section><h2>app</h2><RouterOutlet depth={1} /></section>;
+}
+export function App() {
+  return (
+    <Routes initialPath="/app/settings">
+      <nav><NavLink href="/app">App</NavLink></nav>
+      <Route path="/" component={Home} />
+      <Route path="/app" component={AppLayout} meta={{ title: "App" }}>
+        <Route path="/" component={Home} />
+        <Route path="settings" component={Settings} />
+      </Route>
+    </Routes>
+  );
+}
+console.log(await renderToString(<App />)); // <nav><a href="/app" class="active">App</a></nav><section><h2>app</h2><p>settings</p></section>
+```
+
+```tsx
+// any environment, server render (no DOM), compiled by sinwan-compiler: a lazy route is awaited
+import { Route, Routes, lazy } from "sinwan-router";
+import { renderToString } from "sinwan/server";
+
+export function Pricing() {
+  return <h1>Pricing</h1>;
+}
+// In an app: component={() => import("./Pricing.tsx")}
+const LazyPricing = lazy(async () => ({ default: Pricing }));
+export function App(props: { url: string }) {
+  return (
+    <Routes initialPath={props.url}>
+      <Route path="/pricing" component={LazyPricing} />
+    </Routes>
+  );
+}
+console.log(await renderToString(<App url="/pricing" />)); // <h1>Pricing</h1>
+```
+
+## Pitfalls
+
+- **Children are read once**: adding or removing `<Route>`s later does nothing. Build the route list before rendering, or use `createRouter` and `RouterOutlet`.
+- Links and hooks must be inside `<Routes>` (as children) to find the router; a component rendered beside `<Routes>` has no router.
+- On the server, `initialPath` is the request path (there is no `location`): pass it for every request. Lazy routes are awaited there (sinwan 2.6.1+), so render with a renderer that waits (`renderToString`, `renderToHydratableString`, `renderShell`).
+- Nested routes still need `<RouterOutlet depth={1} />` in the parent route's component.
+
+## Related
+
+- llms.router.txt — the router it creates
+- llms.components.txt — the outlet it renders
+- llms.types.txt — `RouteDefinition`

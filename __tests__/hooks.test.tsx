@@ -107,6 +107,12 @@ describe("Hooks", () => {
     const params = useSearchParams();
     expect(params.get("q")).toBe("hello");
     expect(params.get("page")).toBe("2");
+    expect(params).toBeInstanceOf(URLSearchParams);
+    router.navigate("/search?q=bye#top");
+    expect(params.get("q")).toBe("bye");
+    expect(params.size).toBe(1);
+    expect([...params]).toEqual([["q", "bye"]]);
+    expect(String(params)).toBe("q=bye");
   });
 
   test("useRoute returns the matched route", () => {
@@ -116,9 +122,11 @@ describe("Hooks", () => {
     setCurrentInstance(inst);
 
     const route = useRoute();
-    expect(route).not.toBeNull();
-    expect(route!.route.path).toBe("/users/:id");
-    expect(route!.params).toEqual({ id: "42" });
+    expect(route.value).not.toBeNull();
+    expect(route.value!.route.path).toBe("/users/:id");
+    expect(route.value!.params).toEqual({ id: "42" });
+    router.navigate("/search");
+    expect(route.value!.route.path).toBe("/search");
   });
 
   test("useRoute returns null when no route matches", () => {
@@ -127,7 +135,7 @@ describe("Hooks", () => {
     inst.provides[RouterKey as unknown as string] = router;
     setCurrentInstance(inst);
 
-    expect(useRoute()).toBeNull();
+    expect(useRoute().value).toBeNull();
   });
 
   test("useNavigate returns a navigate function", () => {
@@ -159,7 +167,10 @@ describe("Hooks", () => {
     inst.provides[RouterKey as unknown as string] = router;
     setCurrentInstance(inst);
 
-    expect(usePath()).toBe("/users/42");
+    const path = usePath();
+    expect(path.value).toBe("/users/42");
+    router.navigate("/about?x=1");
+    expect(path.value).toBe("/about");
   });
 
   test("RouterKey is a symbol", () => {

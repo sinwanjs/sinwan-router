@@ -1,0 +1,77 @@
+# sinwan-router — hooks
+
+> Source: src/hooks.ts · Import: sinwan-router · Types: dist/hooks.d.ts
+
+## Purpose
+
+Access to the router from components: `RouterKey` is the injection key you `provide`, and the hooks `inject` it during a component's setup.
+
+## API
+
+- `RouterKey: InjectionKey<Router>` — `provide(RouterKey, router)` in the app's root component (`<Routes>` does it for you).
+- `useRouter(): Router` — the provided router. Throws `useRouter() called outside of a Router provider.` when none is provided (or when called outside setup: hooks run in a component's body, before any `await`). Its getters read signals: `{router.path}`, `{router.params.id}` update in JSX.
+- `usePath(): Computed<string>` — the current path (no query, no hash): read `path.value`.
+- `useRoute(): Computed<MatchedRoute | null>` — the deepest match (`parent` links up): read `route.value`.
+- `useParams(): Record<string, string>` — a live view of the params: `params.id` reads the current value on every access (`in`, `Object.keys`, spread too).
+- `useSearchParams(): URLSearchParams` — a live view of the query: `get`, `has`, `getAll`, `size`, iteration and `toString` read the current URL.
+- `useNavigate(): (to, options?) => void` — `router.navigate`, bound (safe to pass as a callback).
+
+## How it works
+
+Each hook calls `inject(RouterKey)`. `usePath`/`useRoute` return the router's computeds (`router.pathComputed`, `router.matchedComputed`); `useParams`/`useSearchParams` return proxies that forward every read to `router.params`/`router.searchParams`. With sinwan-compiler 1.5.1+, reads on `useRouter()`, `useParams()` and `useSearchParams()` results in JSX are wrapped like store reads, and `.value` reads always are.
+
+## Examples
+
+```tsx
+// browser (happy-dom), compiled by sinwan-compiler
+import { RouterKey, RouterOutlet, createRouter, useNavigate, useParams, usePath, useRoute, useSearchParams } from "sinwan-router";
+import { provide } from "sinwan/component";
+import { mount } from "sinwan/renderer";
+import { nextTick } from "sinwan/reactivity";
+
+export function Post() {
+  const params = useParams();
+  const navigate = useNavigate();
+  return <button onclick={() => navigate(`/posts/${Number(params.id) + 1}`)}>post {params.id}</button>;
+}
+// A layout stays mounted; everything it reads stays current.
+export function Layout() {
+  const path = usePath();
+  const route = useRoute();
+  const query = useSearchParams();
+  return (
+    <main>
+      <b>{path.value}</b>
+      <i>{route.value?.route.path}</i>
+      <u>{query.get("sort") ?? "new"}</u>
+      <RouterOutlet depth={1} />
+    </main>
+  );
+}
+
+const router = createRouter([{ path: "/", component: Layout, children: [{ path: "posts/:id", component: Post }] }], "/posts/1?sort=top");
+export function App() {
+  provide(RouterKey, router);
+  return <RouterOutlet />;
+}
+const root = document.createElement("div");
+document.body.appendChild(root);
+mount(App, root);
+console.log(root.textContent); // /posts/1posts/:idtoppost 1
+root.querySelector("button")!.click();
+router.navigate("/posts/2?sort=old");
+await nextTick();
+console.log(root.textContent); // /posts/2posts/:idoldpost 2
+```
+
+## Pitfalls
+
+- **Destructuring copies**: `const { id } = useParams()` and `const q = query.get("q")` in the body read once. Read `params.id`, `query.get("q")`, `path.value` where they are used (JSX, `computed`, effects).
+- `usePath()` and `useRoute()` are computeds: `{path}` alone also renders the value, but compare with `path.value` (`path.value === "/"`).
+- Call the hooks in the component body, not in handlers or after `await`.
+- Before 2.0.0: `usePath()`, `useRoute()`, `useParams()`, `useSearchParams()` returned the values at mount (a layout kept the first path and query), and `{router.path}` in JSX was read once.
+
+## Related
+
+- llms.router.txt — the `Router` members the hooks read
+- llms.components.txt — `RouterOutlet` remount rules
