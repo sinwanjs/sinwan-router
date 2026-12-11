@@ -139,6 +139,20 @@ export function collectRouteDefinitions(children: unknown): RouteDefinition[] {
   return defs;
 }
 
+/**
+ * The outlet with the router's layout nodes before it, or the outlet alone.
+ * The route tree and its layout are read once, when the router mounts.
+ */
+function withLayout(layout: SinwanNode[], outlet: SinwanNode): SinwanNode {
+  if (layout.length === 0) return outlet;
+  return (
+    <>
+      {layout}
+      {outlet}
+    </>
+  );
+}
+
 /** Non-route siblings (nav, layout) to render beside the outlet. */
 export function layoutNodes(children: unknown): SinwanNode[] {
   const out: SinwanNode[] = [];
@@ -167,13 +181,6 @@ export const Routes = cc<RoutesProps>(
     const outlet = (
       <RouterOutlet fallback={fallback} notFound={notFound} error={error} />
     );
-    const layout = layoutNodes(children);
-    if (layout.length === 0) return outlet;
-    return (
-      <>
-        {layout}
-        {outlet}
-      </>
-    );
+    return withLayout(layoutNodes(children), outlet);
   },
 );

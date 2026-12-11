@@ -3,7 +3,7 @@
  * A zero-arity Key child getter remounts the layout on every matched update.
  */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
-import { Window } from "happy-dom";
+import { installDom } from "./helpers.tsx";
 import { cc, provide } from "sinwan/component";
 import { render } from "sinwan/renderer";
 import { createRouter } from "../src/router.ts";
@@ -12,19 +12,14 @@ import { RouterKey } from "../src/hooks.ts";
 import { flushSync } from "sinwan/reactivity";
 
 describe("RouterOutlet nested layout stability", () => {
-  let windowRef: Window;
+  let cleanup: () => void = () => {};
 
   beforeEach(() => {
-    windowRef = new Window({ url: "http://localhost/components/a" });
-    (globalThis as unknown as { window: unknown }).window = windowRef;
-    (globalThis as unknown as { document: unknown }).document =
-      windowRef.document;
+    cleanup = installDom("http://localhost/components/a");
   });
 
   afterEach(() => {
-    windowRef.happyDOM.abort();
-    delete (globalThis as unknown as { window?: unknown }).window;
-    delete (globalThis as unknown as { document?: unknown }).document;
+    cleanup();
   });
 
   test("does not remount the parent layout when navigating between children", () => {

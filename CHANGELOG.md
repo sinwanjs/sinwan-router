@@ -2,6 +2,17 @@
 
 All notable changes to **sinwan-router** are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and sinwan-router adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] — Built Like It Is Tested
+
+sinwan-router 2.1.0 needs **sinwan >= 2.7.0** (built with sinwan-compiler 2.x, whose output disposes computeds with their component).
+
+### Changed
+
+- **Built with sinwan-compiler 2.0.3 and bun-plugin-sinwan 2.0** (was 1.5.1 and 1.3), and with `cache: false`: every file is compiled on its own, so every prop of `Link`, `NavLink`, `RouterOutlet` and `Routes` stays live in apps (the cross-file analysis cannot see the apps that render them). The output was already the same with and without the cache; this keeps it so.
+- **The tests now run the compiled code.** Before, the test files went through Bun's plain JSX transform, not the Sinwan compiler; a test preload now compiles them with the build's options (`scripts/sinwan-compiler-options.ts`). Tests that read compiled props now read them through `resolve`, and the default 404 page, layout siblings and live `Link`/`NavLink` attributes are checked in a happy-dom DOM.
+- **`check:jsx`** (CI and `prepublishOnly`) compiles `src` in development mode and fails on any compiler diagnostic.
+- `Routes` renders its layout siblings through a module-level helper; the route tree and its layout are still read once, at mount.
+
 ## [2.0.0] — Live Router State, Server-Rendered Lazy Routes, Agent Docs
 
 sinwan-router 2.0.0 needs **sinwan >= 2.6.1** and, for reactive router reads in JSX, **sinwan-compiler 1.5.1** (bun-plugin-sinwan / vite-plugin-sinwan).

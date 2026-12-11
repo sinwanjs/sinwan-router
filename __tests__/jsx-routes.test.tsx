@@ -6,6 +6,7 @@ import {
   inject,
 } from "sinwan/component";
 import { cc } from "sinwan/component";
+import { mount } from "sinwan/renderer";
 import {
   Route,
   Routes,
@@ -16,7 +17,7 @@ import {
 } from "../src/jsx-routes.tsx";
 import { RouterOutlet } from "../src/components.tsx";
 import { RouterKey, useRouter } from "../src/hooks.ts";
-import { About, Failed, Home, Loading, NotFound, asKey, asVNode } from "./helpers.tsx";
+import { About, Failed, Home, Loading, NotFound, asKey, asVNode, installDom } from "./helpers.tsx";
 import type { RouteDefinition } from "../src/types.ts";
 
 const Layout = cc(() => <div>Layout</div>);
@@ -208,8 +209,7 @@ describe("layoutNodes", () => {
         {null}
       </>,
     );
-    expect(nodes).toHaveLength(1);
-    expect(asVNode(nodes[0]).tag).toBe("nav");
+    expect(nodes).toEqual([nav]);
   });
 
   test("returns an empty list when only routes are present", () => {
@@ -270,27 +270,23 @@ describe("Routes", () => {
   });
 
   test("renders layout siblings and keeps the outlet", () => {
-    const tree = withSetup(() =>
-      Routes({
-        initialPath: "/",
-        children: (
-          <>
+    const cleanup = installDom("http://localhost/");
+    try {
+      const host = document.body.appendChild(document.createElement("div"));
+      const app = mount(
+        cc(() => (
+          <Routes initialPath="/">
             <nav class="app-nav">links</nav>
             <Route path="/" component={Home} />
-          </>
-        ),
-      }),
-    );
-    const vnode = asVNode(tree);
-    expect(vnode.tag).toBe("");
-    const rawKids = [
-      ...((tree as { children?: unknown[] }).children ?? []),
-      vnode.props.children,
-    ].flat();
-    const tags = rawKids
-      .filter((node) => node != null && typeof node === "object")
-      .map((node) => asVNode(node).tag);
-    expect(tags).toContain("nav");
-    expect(tags).toContain(RouterOutlet);
+          </Routes>
+        )),
+        host,
+      );
+      expect(host.querySelector("nav.app-nav")?.textContent).toBe("links");
+      expect(host.textContent).toBe("linksHome");
+      app.unmount();
+    } finally {
+      cleanup();
+    }
   });
 });

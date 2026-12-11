@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { resolve } from "sinwan/reactivity";
+import { cc, provide } from "sinwan/component";
+import { flushSync, resolve, signal } from "sinwan/reactivity";
+import { mount } from "sinwan/renderer";
+import { RouterKey } from "../src/hooks.ts";
 import { createRouter, lazy } from "../src/router.ts";
 import { Link, NavLink, RouterOutlet } from "../src/components.tsx";
 import {
@@ -11,6 +14,7 @@ import {
   asKey,
   asVNode,
   fakeClick,
+  installDom,
   setupWindow,
   teardownWindow,
   waitForLazyStatus,
@@ -53,6 +57,47 @@ function classOf(node: { props: Record<string, unknown> }): string {
 }
 
 describe("Link", () => {
+  test("renders links into the DOM, and their props stay live", () => {
+    const cleanup = installDom("http://localhost/about");
+    try {
+      const router = createRouter(routes, "/about");
+      const cls = signal("first");
+      const href = signal("/about");
+      const host = document.body.appendChild(document.createElement("div"));
+      const app = mount(
+        cc(() => {
+          provide(RouterKey, router);
+          return (
+            <>
+              <Link href={href.value} class={cls.value} target="_self" download="f.txt" rel="noreferrer">
+                plain
+              </Link>
+              <NavLink href="/about" class={cls.value} target="_self" download rel="next">
+                nav
+              </NavLink>
+              <NavLink href="/" class={({ isActive }) => (isActive ? "on" : "off")}>
+                home
+              </NavLink>
+            </>
+          );
+        }),
+        host,
+      );
+      const [plain, nav, home] = [...host.querySelectorAll("a")];
+      expect([plain?.getAttribute("href"), plain?.getAttribute("class"), plain?.getAttribute("target")]).toEqual(["/about", "first", "_self"]);
+      expect([plain?.getAttribute("download"), plain?.getAttribute("rel")]).toEqual(["f.txt", "noreferrer"]);
+      expect([nav?.getAttribute("class"), nav?.getAttribute("download"), nav?.getAttribute("rel")]).toEqual(["first", "", "next"]);
+      expect(home?.getAttribute("class")).toBe("off");
+      cls.value = "second";
+      href.value = "/users/7";
+      flushSync();
+      expect([plain?.getAttribute("href"), plain?.getAttribute("class"), nav?.getAttribute("class")]).toEqual(["/users/7", "second", "second"]);
+      app.unmount();
+    } finally {
+      cleanup();
+    }
+  });
+
   test("renders an anchor with href and class", () => {
     const router = createRouter(routes, "/");
     const result = asVNode(
@@ -61,8 +106,8 @@ describe("Link", () => {
       ),
     );
     expect(result.tag).toBe("a");
-    expect(result.props.href).toBe("/about");
-    expect(result.props.class).toBe("nav-link");
+    expect(resolve(result.props.href)).toBe("/about");
+    expect(resolve(result.props.class)).toBe("nav-link");
   });
 
   test("does not navigate when defaultPrevented is already true", () => {
@@ -114,8 +159,8 @@ describe("Link", () => {
           children: "x",
         }),
       );
-      expect(named.props.download).toBe("a.txt");
-      expect(named.props.rel).toBe("noreferrer");
+      expect(resolve(named.props.download)).toBe("a.txt");
+      expect(resolve(named.props.rel)).toBe("noreferrer");
       clickHandler(named)(fakeClick());
       clickHandler(
         asVNode(Link({ href: "https://example.com", children: "x" })),
@@ -131,7 +176,7 @@ describe("Link", () => {
         Link({ href: "/file", download: false, children: "x" }),
       ),
     );
-    expect(result.props.download).toBeUndefined();
+    expect(resolve(result.props.download)).toBeUndefined();
   });
 
   test("passes download=true as an empty string attribute", () => {
@@ -141,7 +186,7 @@ describe("Link", () => {
         Link({ href: "/file", download: true, children: "x" }),
       ),
     );
-    expect(result.props.download).toBe("");
+    expect(resolve(result.props.download)).toBe("");
   });
 
   test("mouseenter prefetches when enabled and skips when disabled", () => {
@@ -373,53 +418,23 @@ describe("RouterOutlet", () => {
       (custom.tag as () => unknown)();
     }
 
-    const fallback404 = withRouter(router, () =>
-      asKey(RouterOutlet({})).props.children(),
-    );
-    expect(fallback404?.tag).toBeDefined();
-    if (fallback404 && typeof fallback404.tag === "function") {
-      const tree = withRouter(router, () =>
-        (fallback404.tag as () => {
-          props?: {
-            role?: string;
-            style?: Record<string, unknown>;
-            children?: unknown;
-          };
-        })(),
-      );
-      expect(tree.props?.role).toBe("main");
-      expect(tree.props?.style).toBeDefined();
-      const serialized = JSON.stringify(tree);
-      expect(serialized).toContain("Page not found");
-      expect(serialized).toContain("Back to home");
-      expect(serialized).toContain("/");
-      const pathText = (node: unknown): string | undefined => {
-        if (typeof node === "function") {
-          const value = (node as () => unknown)();
-          return typeof value === "string" ? value : undefined;
-        }
-        if (node == null || typeof node !== "object") return undefined;
-        if (Array.isArray(node)) {
-          for (const item of node) {
-            const found = pathText(item);
-            if (found !== undefined) return found;
-          }
-          return undefined;
-        }
-        const record = node as {
-          tag?: unknown;
-          children?: unknown;
-          props?: { children?: unknown };
-        };
-        if (record.tag === "code") {
-          return pathText(record.children ?? record.props?.children);
-        }
-        return (
-          pathText(record.children) ??
-          pathText(record.props?.children)
-        );
-      };
-      expect(pathText(tree)).toBe("/missing");
+    const cleanup = installDom("http://localhost/missing");
+    try {
+      const host = document.body.appendChild(document.createElement("div"));
+      const App = cc(() => {
+        provide(RouterKey, router);
+        return <RouterOutlet />;
+      });
+      const app = mount(App, host);
+      const main = host.querySelector('[role="main"]');
+      expect(main?.getAttribute("style")).toBeTruthy();
+      expect(host.textContent).toContain("Page not found");
+      expect(host.textContent).toContain("Back to home");
+      expect(host.querySelector("code")?.textContent).toBe("/missing");
+      expect(host.querySelector("a")?.getAttribute("href")).toBe("/");
+      app.unmount();
+    } finally {
+      cleanup();
     }
   });
 

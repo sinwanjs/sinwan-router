@@ -2,6 +2,7 @@
  * Shared test helpers for sinwan-router.
  */
 
+import { Window } from "happy-dom";
 import { cc } from "sinwan/component";
 import {
   createComponentInstance,
@@ -134,5 +135,27 @@ export function asKey(node: unknown): KeyVNode {
       when: when as KeyVNode["props"]["when"],
       children: children as KeyVNode["props"]["children"],
     },
+  };
+}
+
+const DOM_GLOBALS = ["window", "document", "Node", "Element", "HTMLElement", "SVGElement", "Text", "Comment", "DocumentFragment", "Event", "MouseEvent"] as const;
+
+/**
+ * Installs a happy-dom window and its DOM constructors as globals (compiled
+ * templates create comments and fragments) and returns the function that
+ * restores the previous globals.
+ */
+export function installDom(url = "http://localhost/"): () => void {
+  const windowRef = new Window({ url });
+  const target = globalThis as unknown as Record<string, unknown>;
+  const source = windowRef as unknown as Record<string, unknown>;
+  const saved = DOM_GLOBALS.map((key) => [key, target[key]] as const);
+  for (const key of DOM_GLOBALS) target[key] = key === "window" ? windowRef : source[key];
+  return () => {
+    windowRef.happyDOM.abort();
+    for (const [key, value] of saved) {
+      if (value === undefined) delete target[key];
+      else target[key] = value;
+    }
   };
 }

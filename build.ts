@@ -1,6 +1,7 @@
 import { $ } from "bun";
 import { rm } from "node:fs/promises";
 import { sinwan } from "bun-plugin-sinwan";
+import { SINWAN_COMPILER_OPTIONS } from "./scripts/sinwan-compiler-options";
 
 const ROOT = import.meta.dir;
 const DIST = `${ROOT}/dist`;
@@ -51,12 +52,7 @@ async function buildBundle(): Promise<void> {
     target: "browser",
     sourcemap: "linked",
     plugins: [
-      sinwan({
-        peerExternal: true,
-        dev: false,
-        derivedLocals: true,
-        hoist: true,
-      }),
+      sinwan({ ...SINWAN_COMPILER_OPTIONS, peerExternal: true, cache: false }),
     ],
     external: [...SINWAN_EXTERNALS],
   });

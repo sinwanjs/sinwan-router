@@ -29,7 +29,7 @@ Sinwan Router matches paths with a radix tree (no regex compilation), keeps rout
 - **Lazy routes + prefetch** — `() => import("./Page")` or `lazy(...)`. `Link` prefetch and `RouterOutlet` share one per-router cache.
 - **Browser-safe links** — `Link` leaves `_blank`, `download`, modifier clicks (`ctrl` / `meta` / `shift` / `alt`), external URLs, and same-page hashes to the browser.
 
-Peer dependency: **sinwan >= 2.6.1 &lt; 3.0.0** (suspension on the server and while hydrating, for lazy routes). Use **sinwan-compiler 1.5.1+** (bun-plugin-sinwan / vite-plugin-sinwan) so router reads in JSX are reactive.
+Peer dependency: **sinwan >= 2.7.0 &lt; 3.0.0** (suspension on the server and while hydrating, for lazy routes; built with sinwan-compiler 2.x). Use **sinwan-compiler 2.0.2+** (bun-plugin-sinwan / vite-plugin-sinwan 2.0.1+) so router reads in JSX are reactive.
 
 ## Install
 
