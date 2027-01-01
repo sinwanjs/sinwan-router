@@ -134,6 +134,7 @@ const router = createRouter([
 ]);
 ```
 
+- Addresses are compared without percent-encoding: `/عن` also matches `/%D8%B9%D9%86`. A broken escape (`/%E0%A4%A`) matches nothing.
 - `/:id` — named param, URI-decoded, available from `useParams()`.
 - `/*` or `/*path` — catch-all. Unnamed wildcards land in `params._wildcard`.
 - Nested `children` join onto the parent path. A child `path: "/"` is an index route.
@@ -145,6 +146,34 @@ Zero-argument functions with a dynamic import (`() => import("./Page")`) are laz
 { path: "/admin", component: lazy(() => import("./Admin.tsx")) }
 ```
 
+### Guards and loaders
+
+```tsx
+import { redirect, notFound, useLoaderData, type RouteContext } from "sinwan-router";
+
+const mustSignIn = ({ path }: RouteContext) =>
+  session.user ? undefined : redirect(`/sign-in?back=${encodeURIComponent(path)}`);
+
+const loadOrder = async ({ params, signal }: RouteContext) => {
+  const answer = await fetch(`/api/orders/${params.id}`, { signal });
+  return answer.status === 404 ? notFound() : readOrder(await answer.json());
+};
+
+const Order = cc(() => {
+  const order = useLoaderData(loadOrder);
+  return <h1>{order.value.title}</h1>;
+});
+
+createRouter([{ path: "/orders/:id", component: Order, guard: mustSignIn, loader: loadOrder }]);
+```
+
+- The page on the screen and the address stay until the new page is ready. `router.isLoading` is true meanwhile. A newer navigation ends the older one and aborts its `signal`.
+- Guards run on every navigation, from the parent down. Then all loaders start together. A loader does not run again while its own part of the address stays the same, so a parent keeps its data while its child changes. One that reads `searchParams` also runs again for another query.
+- `notFound()` and errors show in the outlet of that route; its parents stay.
+- `router.reload()` runs both again, for example after signing in or out.
+- **A guard is not protection:** it runs in the browser. The server must check every request.
+- On a server, `await router.load()` before `renderToString`. It gives `{ type: "redirect", to }` or `{ type: "not-found" }`, so you can answer 302 or 404.
+
 ## Navigation
 
 ```ts
@@ -154,7 +183,13 @@ router.prefetch("/about");
 router.dispose();
 ```
 
-`prefetch` and `RouterOutlet` share the same instance cache. `dispose()` removes the `popstate` listener and drops that cache.
+`prefetch` and `RouterOutlet` share the same instance cache. `dispose()` removes the listeners and drops that cache.
+
+Links that were not made with `Link`, such as those of rich text, can use the router too:
+
+```ts
+const stop = interceptLinks(document, router);
+```
 
 ### Scroll after navigation
 
@@ -169,7 +204,7 @@ const router = createRouter(routes, { scroll: "top" });
 - `navigate()` (and so `Link`, `NavLink`, `useNavigate`) scrolls the window to the top.
 - An href with a hash (`/products#pricing`) scrolls to the element with that id once the route has rendered, waiting for lazy routes. Use `scroll-margin-top` on the target to clear a sticky header.
 - The hash of the first page load is revealed the same way.
-- Back and forward keep the browser's own scroll restoration.
+- Back and forward keep the browser's own scroll restoration. When a route has a guard or a loader, the router puts the page back itself once it is drawn (in browsers with the Navigation API).
 - `navigate(to, { scroll: false })` skips one navigation, for example a query-param tab switch.
 
 `createRouter(routes, "/path")` still sets the initial path; `createRouter(routes, { initialPath: "/path" })` is the same.
@@ -203,9 +238,9 @@ const router = createRouter(routes, { scroll: "top" });
 | Prop        | Role                                                                 |
 | ----------- | -------------------------------------------------------------------- |
 | `depth`     | `0` is the root match; `1` is the first nested child, and so on     |
-| `fallback`  | Shown while a lazy import is in flight                               |
-| `notFound`  | Shown at depth `0` when nothing matches; nested outlets render nothing. Omit to use the built-in styled 404 (path + home link). |
-| `error`     | Shown when a lazy import rejects (`{ error?: unknown }` props)       |
+| `fallback`  | Shown while a lazy import is in flight, and while the first page waits for its guards and loaders |
+| `notFound`  | Shown at depth `0` when nothing matches, and at any depth when the guard or loader of the route answers `notFound()`. Omit to use the built-in styled 404 (path + home link). |
+| `error`     | Shown when a lazy import, a guard or a loader fails (`{ error?: unknown }` props) |
 
 Put `<RouterOutlet depth={1} />` inside a parent layout to render the child.
 

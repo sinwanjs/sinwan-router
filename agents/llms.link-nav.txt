@@ -1,18 +1,23 @@
 # sinwan-router — link-nav
 
-> Source: src/link-nav.ts · Import: internal (used by `Link`, `NavLink`) · Types: dist/link-nav.d.ts
+> Source: src/link-nav.ts · Import: sinwan-router (`interceptLinks`); the rest is internal (used by `Link`, `NavLink`) · Types: dist/link-nav.d.ts
 
 ## Purpose
 
-Decides whether a click on a `Link` is handled by the router (no page load) or left to the browser.
+Decides whether a click on a link is handled by the router (no page load) or left to the browser, for `Link` and for ordinary `<a>` elements.
 
 ## API
 
-All internal.
+### `interceptLinks(root: Node, router: Router, options?: InterceptLinksOptions): () => void`
+
+Lets the router follow ordinary `<a href>` elements inside `root` (`document`, or an element), such as those of rich text. It takes a click on a link of the same origin that `options.accept(url)` agrees to (default: one of the routes matches) and that `Link` would take. Everything else is left to the browser. The function it returns stops it. `InterceptLinksOptions` is `{ accept?: (url: URL) => boolean }`: give one when a catch-all route matches addresses of files.
+
+### Internal
 
 - `shouldInterceptLinkClick(event: LinkClickEvent, href, currentUrl, options?: LinkInterceptOptions): boolean` (`currentUrl`: the router's `/path?query`) — `false` (browser handles it) when the event was already `defaultPrevented`, not a left click (`button !== 0`), with Ctrl/Meta/Shift/Alt, `target` other than `_self`, `download` set, an external href, or a same-page hash href.
 - `isExternalHref(href)` — `//host…`, or a scheme before the first `/` (`https:`, `mailto:`, `tel:`).
 - `isHashOnlyHref(href, currentUrl)` — the href, resolved against `currentUrl` like a browser link, has a `#fragment` and the same path (trailing slash ignored) and query: `#x`, `/docs#api` on `/docs`, `?tab=1#x` on `/a?tab=1`. A different query is a navigation.
+- `currentUrl(router)` — the current `/path?query`.
 - Types: `LinkClickEvent` (the event fields read), `LinkInterceptOptions` (`{ target?, download? }`).
 
 ## How it works
@@ -21,7 +26,21 @@ All internal.
 
 ## Examples
 
-Internal functions; this shows their effect through `Link`.
+```tsx
+// browser (happy-dom)
+import { createRouter, interceptLinks } from "sinwan-router";
+import { cc } from "sinwan/component";
+
+const Page = cc(() => null);
+const router = createRouter([{ path: "/", component: Page }, { path: "/about", component: Page }], "/");
+document.body.innerHTML = `<p>Read <a href="/about">about us</a>.</p>`;
+const stop = interceptLinks(document.body, router);
+document.querySelector("a")!.click();
+console.log(router.path); // /about
+stop();
+```
+
+The internal functions show their effect through `Link`.
 
 ```tsx
 // browser (happy-dom), compiled by sinwan-compiler
@@ -54,7 +73,7 @@ console.log(click(about!, { metaKey: true }), click(report!), click(external!), 
 
 ## Pitfalls
 
-- Internal: not exported from `sinwan-router`.
+- `interceptLinks` hears a click after the handlers of the elements inside `root`: one that calls `preventDefault()` keeps the click.
 - Before 2.0.0: the query was ignored when deciding "same page" (`/a?tab=2#x` on `/a?tab=1` reloaded the page), `.#x` counted as the current page, and `defaultPrevented` was checked before your `onclick` ran.
 
 ## Related

@@ -3,6 +3,7 @@
  */
 
 import { normalizePath } from "./matcher.ts";
+import type { Router } from "./router.ts";
 
 /** Fields read from a click event to decide client-side navigation. */
 export interface LinkClickEvent {
@@ -69,4 +70,48 @@ export function shouldInterceptLinkClick(
   if (isExternalHref(href)) return false;
   if (isHashOnlyHref(href, currentUrl)) return false;
   return true;
+}
+
+/** The router's current in-app URL (`/path?query`), for same-page checks. */
+export function currentUrl(router: Pick<Router, "path" | "searchParams">): string {
+  const query = router.searchParams.toString();
+  return query ? `${router.path}?${query}` : router.path;
+}
+
+/** Options of {@link interceptLinks}. */
+export interface InterceptLinksOptions {
+  /** Whether the router takes this address. Default: when one of its routes matches. */
+  accept?: (url: URL) => boolean;
+}
+
+/**
+ * Lets the router follow ordinary `<a href>` elements inside `root`, such as
+ * those of rich text or of HTML that was not made with `Link`. Clicks that
+ * `Link` leaves to the browser are left to it here too, and so are addresses
+ * that the router does not know.
+ *
+ * @returns Stops it.
+ */
+export function interceptLinks(
+  root: Node,
+  router: Router,
+  { accept = (url) => router.match(url.pathname) !== null }: InterceptLinksOptions = {},
+): () => void {
+  const onClick = (event: Event): void => {
+    if (!(event instanceof MouseEvent) || !(event.target instanceof Element)) return;
+    const link = event.target.closest("a[href]");
+    if (!(link instanceof HTMLAnchorElement)) return;
+    const url = new URL(link.href);
+    if (url.origin !== window.location.origin || !accept(url)) return;
+    const href = url.pathname + url.search + url.hash;
+    const isOurs = shouldInterceptLinkClick(event, href, currentUrl(router), {
+      target: link.target,
+      download: link.hasAttribute("download"),
+    });
+    if (!isOurs) return;
+    event.preventDefault();
+    router.navigate(href);
+  };
+  root.addEventListener("click", onClick);
+  return () => root.removeEventListener("click", onClick);
 }

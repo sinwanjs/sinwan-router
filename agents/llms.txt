@@ -10,10 +10,11 @@ These files describe the `sinwan-router` package for coding agents. Each file un
 - **Nested routes**: a route's `children` join onto its path; its component renders `<RouterOutlet depth={1} />` (depth 2 one level deeper). A layout stays mounted while its children change; a route remounts when its own params change. [components](llms.components.txt)
 - **Read router state where it is used; it stays current**: `{router.path}`, `{router.params.id}`, `{params.id}` (`useParams()`), `{query.get("q")}` (`useSearchParams()`), `{path.value}` (`usePath()`), `{route.value?.route.meta?.title}` (`useRoute()`). Destructuring in the body copies once. Route components get no props. [hooks](llms.hooks.txt)
 - **Route components**: any component (exported ones are `cc` components; a plain zero-parameter function works too). Lazy routes: `component: () => import("./Page.tsx")` (a dynamic `import(…)` in the function) or `lazy(loader)` for any other loader. [router](llms.router.txt)
+- **Guards and loaders**: `{ path, component, guard, loader }`. A guard answers nothing, `redirect(to)` or `notFound()`; a loader gives data that the component reads with `useLoaderData(loader).value`. The old page stays until the new one is ready; parents that stay do not load again. A guard is not protection: the server checks every request. [router](llms.router.txt), [answers](llms.answers.txt), [navigation](llms.navigation.txt)
 - **Links**: `<Link href="/x">` (absolute or relative, resolved like the browser does). Modifier clicks, `target="_blank"`, `download`, other origins and same-page hashes (same path and query) are left to the browser. Your `onclick` runs first and can cancel with `preventDefault()`. `NavLink` sets `class` from `({ isActive })` or `"active"`; active compares paths (query and hash ignored). [components](llms.components.txt), [link-nav](llms.link-nav.txt)
 - **Programmatic**: `useNavigate()` or `router.navigate(to, { replace, state, scroll })`; `router.prefetch(path)` warms a lazy route; navigating to a failed lazy route loads it again. [router](llms.router.txt)
 - **Scroll**: `createRouter(routes, { scroll: "top" })` or `<Routes scroll="top">` opens each page at the top and reveals `#hash` targets. [scroll](llms.scroll.txt)
-- **Server rendering**: pass the request path as `initialPath`, one router per request; lazy routes are awaited on the server and while hydrating, so the page is in the HTML and hydration keeps it (sinwan 2.6.1+). [jsx-routes](llms.jsx-routes.txt), [components](llms.components.txt)
+- **Server rendering**: pass the request path as `initialPath`, one router per request; with guards or loaders `await router.load()` first and answer its redirect or 404; lazy routes are awaited on the server and while hydrating, so the page is in the HTML and hydration keeps it (sinwan 2.6.1+). [jsx-routes](llms.jsx-routes.txt), [components](llms.components.txt)
 - **Changes in sinwan-router 2.0.0**: each Pitfalls section ends with what behaved differently before ("Before 2.0.0").
 
 ## Routing
@@ -23,11 +24,14 @@ These files describe the `sinwan-router` package for coding agents. Each file un
 - [components](llms.components.txt): `RouterOutlet`, `Link`, `NavLink`
 - [jsx-routes](llms.jsx-routes.txt): `Routes`, `Route`, `collectRouteDefinitions`, `layoutNodes`
 - [hooks](llms.hooks.txt): `RouterKey`, `useRouter`, `useParams`, `useSearchParams`, `useRoute`, `usePath`, `useNavigate`
+- [answers](llms.answers.txt): `redirect`, `notFound`
+- [link-nav](llms.link-nav.txt): `interceptLinks` for ordinary `<a>` elements, and which clicks the router handles
 - [types](llms.types.txt): `RouteDefinition`, `MatchedRoute`, `NavigateOptions`, `RouterOptions`, `LazyPeek`
 - [matcher](llms.matcher.txt): the radix tree, `normalizePath`, `extractSearchParams`, `buildPath`
 
 ## Internal
 
 - [outlet](llms.outlet.txt): match per depth and the `<Key>` identity
-- [link-nav](llms.link-nav.txt): which clicks the router handles
+- [navigation](llms.navigation.txt): runs guards and loaders
+- [scroll-memory](llms.scroll-memory.txt): positions for back and forward
 - [scroll](llms.scroll.txt): the `scroll: "top"` helpers

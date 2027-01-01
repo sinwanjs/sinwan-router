@@ -12,7 +12,7 @@ All internal.
 
 - `getMatchAtDepth(matched, depth): MatchedRoute | null` — walks `parent` links to the root and returns level `depth` (0 = top route).
 - `routeIdentity(matched): string` — the pattern of that level with its own params filled in (`/users/:id` → `/users/7`); a wildcard level or a pattern with params it cannot fill uses the whole path. A parent layout's identity ignores its children's params.
-- `computeOutletKey(router, depth): string` — `identity:status` (`sync`, the lazy status `idle`/`loading`/`ready`/`error`, or `hydrated` for a lazy route being hydrated by suspending: computed during `hydrate()` before it loaded, it keeps that key until the next navigation so the hydrated DOM is not remounted), `__notfound__` at depth 0 with no match, `__empty:<depth>` deeper. It reads `router.lazyTick`, so a finished lazy load changes the key.
+- `computeOutletKey(router, depth): string` — `identity:status` (`sync`, the lazy status `idle`/`loading`/`ready`/`error`, or `hydrated` for a lazy route being hydrated by suspending: computed during `hydrate()` before it loaded, it keeps that key until the next navigation so the hydrated DOM is not remounted), `identity:not-found` or `identity:error` when the guard or loader of that route said so, `__loading:<depth>` while the first page waits, `__notfound__` at depth 0 with no match, `__empty:<depth>` deeper. It reads `router.lazyTick`, so a finished lazy load changes the key.
 
 ## How it works
 

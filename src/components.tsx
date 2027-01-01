@@ -13,8 +13,8 @@ import { useRouter } from "./hooks.ts";
 import { isLazyComponent } from "./router.ts";
 import type { Router } from "./router.ts";
 import type { LazyComponent, MatchedRoute, RouteDefinition } from "./types.ts";
-import { isExternalHref, shouldInterceptLinkClick } from "./link-nav.ts";
-import { normalizePath } from "./matcher.ts";
+import { currentUrl, isExternalHref, shouldInterceptLinkClick } from "./link-nav.ts";
+import { decodePath, normalizePath } from "./matcher.ts";
 import { computeOutletKey, getMatchAtDepth } from "./outlet.ts";
 
 // ─── Link ──────────────────────────────────────────────────
@@ -57,12 +57,6 @@ function linkPassthrough(
     if (!LINK_OWN_KEYS.has(key)) rest[key] = raw[key];
   }
   return rest;
-}
-
-/** The router's current in-app URL (`/path?query`), for same-page checks. */
-function currentUrl(router: Router): string {
-  const query = router.searchParams.toString();
-  return query ? `${router.path}?${query}` : router.path;
 }
 
 /**
@@ -154,8 +148,9 @@ export type NavLinkProps = {
  */
 function isNavLinkActive(path: string, href: string): boolean {
   if (isExternalHref(href)) return false;
-  const target = normalizePath(href);
-  return path === target || (target !== "/" && path.startsWith(target + "/"));
+  const target = decodePath(normalizePath(href));
+  const current = decodePath(path);
+  return current === target || (target !== "/" && current.startsWith(target + "/"));
 }
 
 function resolveNavLinkClass(
@@ -201,8 +196,11 @@ export const NavLink = cc<NavLinkProps>((props) => {
 // ─── RouterOutlet ──────────────────────────────────────────
 
 export interface RouterOutletProps {
+  /** Shown while a lazy route loads, and while the first page waits for its guards and loaders. */
   fallback?: SinwanComponent;
+  /** Shown when nothing matches (at depth 0), and when the guard or loader of the route at this depth answers `notFound()`. */
   notFound?: SinwanComponent;
+  /** Shown when the lazy component, the guard or the loader of the route at this depth fails. */
   error?: SinwanComponent<{ error?: unknown }>;
   /** Depth of this outlet (0 = top-level, 1 = nested in parent route). */
   depth?: number;
@@ -385,6 +383,25 @@ const DefaultError = cc<{ error?: unknown }>(() => (
   </div>
 ));
 
+/** What an outlet shows when its route cannot be drawn. */
+interface OutletViews {
+  fallback: SinwanComponent;
+  notFound: SinwanComponent;
+  error: SinwanComponent<{ error?: unknown }>;
+}
+
+/** The content of an outlet: its route, or what stands in its place. Read once for each outlet key. */
+function outletNode(router: Router, depth: number, views: OutletViews): SinwanNode {
+  const { fallback: Fallback, notFound: NotFound, error: ErrorView } = views;
+  const result = router.resultAt(depth);
+  if (result.status === "loading") return <Fallback />;
+  if (result.status === "not-found") return <NotFound />;
+  if (result.status === "error") return <ErrorView error={result.error} />;
+  const matched = getMatchAtDepth(router.matched, depth);
+  if (matched) return resolveOutletNode(matched, router, Fallback, ErrorView);
+  return depth > 0 ? null : <NotFound />;
+}
+
 function resolveOutletNode(
   matched: MatchedRoute,
   router: Router,
@@ -454,22 +471,17 @@ const SuspendedRoute = cc<SuspendedRouteProps>((props) => {
 export const RouterOutlet = cc<RouterOutletProps>(
   ({ fallback, notFound, error, depth = 0 }) => {
     const router = useRouter();
-    const Fallback = fallback ?? DefaultLoading;
-    const NotFound = notFound ?? DefaultNotFound;
-    const ErrorView = error ?? DefaultError;
+    /** sinwan-snapshot */ const views: OutletViews = {
+      fallback: fallback ?? DefaultLoading,
+      notFound: notFound ?? DefaultNotFound,
+      error: error ?? DefaultError,
+    };
 
     // Arity ≥ 1: Key remount render-prop (not a reactive SinwanNode getter).
     // Zero-arity `() =>` remounts the layout on every `matched` change.
     return (
       <Key when={() => computeOutletKey(router, depth)}>
-        {(_identity) => {
-          const matched = getMatchAtDepth(router.matched, depth);
-          if (!matched) {
-            if (depth > 0) return null;
-            return <NotFound />;
-          }
-          return resolveOutletNode(matched, router, Fallback, ErrorView);
-        }}
+        {(_identity) => outletNode(router, depth, views)}
       </Key>
     );
   },

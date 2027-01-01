@@ -17,6 +17,8 @@
 export interface RadixNode {
   /** Literal segment prefix, or `:param` / `*` marker. */
   prefix: string;
+  /** The segment without percent-encoding, which addresses are compared with. */
+  literal: string;
   /** Child nodes. */
   children: RadixNode[];
   /** Whether this node is a `:param` segment. */
@@ -37,6 +39,7 @@ export interface RouteData {
 function createNode(prefix: string): RadixNode {
   return {
     prefix,
+    literal: decodeSegment(prefix) ?? prefix,
     children: [],
     isParam: prefix.startsWith(":"),
     paramName: prefix.startsWith(":") ? prefix.slice(1) : "",
@@ -83,13 +86,21 @@ export function extractSearchParams(path: string): URLSearchParams {
   return new URLSearchParams(beforeHash.slice(qIdx + 1));
 }
 
-/** `decodeURIComponent`, or the raw segment when it is not valid percent-encoding. */
-function decodeSegment(segment: string): string {
+/** `decodeURIComponent`, or `null` when the segment is not valid percent-encoding. */
+function decodeSegment(segment: string): string | null {
   try {
     return decodeURIComponent(segment);
   } catch {
-    return segment;
+    return null;
   }
+}
+
+/** A path without percent-encoding, so two ways to write one address compare equal. */
+export function decodePath(path: string): string {
+  return path
+    .split("/")
+    .map((segment) => decodeSegment(segment) ?? segment)
+    .join("/");
 }
 
 // ─── Radix Insert ──────────────────────────────────────────
@@ -153,9 +164,10 @@ function insertNode(
   }
 
   // Static child
+  const literal = decodeSegment(seg) ?? seg;
   for (const child of node.children) {
     if (child.isParam || child.isWildcard) continue;
-    if (child.prefix === seg) {
+    if (child.literal === literal) {
       insertNode(child, segments, depth + 1, data);
       return;
     }
@@ -182,21 +194,33 @@ export interface MatchResult {
  * Search the radix tree for a matching route.
  *
  * Static segments are checked first (fast path), then param
- * segments, then wildcard segments (catch-all).
+ * segments, then wildcard segments (catch-all). Segments are compared without
+ * percent-encoding, and a path with a broken escape (`%E0%A4%A`) matches nothing.
  *
  * @returns `MatchResult` if found, `null` otherwise.
  */
 export function radixSearch(root: RadixNode, path: string): MatchResult | null {
-  const segments = splitSegments(normalizePath(path));
+  const segments: Segment[] = [];
+  for (const raw of splitSegments(normalizePath(path))) {
+    const text = decodeSegment(raw);
+    if (text === null) return null;
+    segments.push({ raw, text });
+  }
   const params: Record<string, string> = Object.create(null);
   const result = searchNode(root, segments, 0, params, "");
   if (!result) return null;
   return result;
 }
 
+/** One part of an address, as it was written and without percent-encoding. */
+interface Segment {
+  raw: string;
+  text: string;
+}
+
 function searchNode(
   node: RadixNode,
-  segments: string[],
+  segments: Segment[],
   depth: number,
   params: Record<string, string>,
   pathSoFar: string,
@@ -235,7 +259,7 @@ function searchNode(
   // 1) Static children (fast path)
   for (const child of node.children) {
     if (child.isParam || child.isWildcard) continue;
-    if (child.prefix !== seg) continue;
+    if (child.literal !== seg.text) continue;
     const found = searchNode(
       child,
       segments,
@@ -249,7 +273,7 @@ function searchNode(
   // 2) Param children
   for (const child of node.children) {
     if (!child.isParam) continue;
-    params[child.paramName] = decodeSegment(seg);
+    params[child.paramName] = seg.text;
     const found = searchNode(
       child,
       segments,
@@ -284,10 +308,10 @@ function searchNode(
 }
 
 /** Build the wildcard value from remaining segments. */
-function wildcardValue(segments: string[], depth: number): string {
+function wildcardValue(segments: Segment[], depth: number): string {
   let rest = "";
   for (let i = depth; i < segments.length; i += 1) {
-    const seg = segments[i];
+    const seg = segments[i]?.raw;
     if (seg === undefined || seg === "") continue;
     if (rest === "") rest = seg;
     else rest += "/" + seg;

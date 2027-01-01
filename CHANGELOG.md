@@ -2,6 +2,25 @@
 
 All notable changes to **sinwan-router** are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and sinwan-router adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] — Guards, Loaders and Redirects
+
+### Added
+
+- **`guard` and `loader` on a route.** A guard can answer `redirect(to)` or `notFound()`; a loader gives the data that the component reads with **`useLoaderData(loader)`**. The page on the screen and the address bar stay until the new page is ready, a newer navigation ends the older one, and a parent that stays does not load again. Routes without them behave as before, in the same tick.
+- **`router.load()`** waits for the first page, on a server and before `hydrate`; without a `window` it gives a redirect back, so a server can answer 302 or 404. **`router.reload()`** runs guards and loaders again, **`router.isLoading`** is reactive, and **`router.match(path)`** finds a route without going there.
+- **`interceptLinks(root, router)`** lets the router follow ordinary `<a>` elements.
+- `RouterOutlet` shows `notFound` and `error` at the depth where a guard or loader said so.
+- With `scroll: "top"` and a guard or loader, back and forward put the page where it was once it is drawn.
+
+### Fixed
+
+- **An address with other letters or spaces is found after a reload.** The browser gives `/عن` as `/%D8%B9%D9%86`, and fixed parts of a pattern were compared as they are written, so such a route worked by click and was "not found" after a reload. `NavLink` is active for both forms too.
+- **The page changes also when the browser refuses the new address.** Safari refuses it in a sandboxed frame, such as a preview, and after 100 navigations in 30 seconds. `navigate` threw, and nothing happened; now only the address bar stays behind, until the next address that the browser takes.
+
+### Changed
+
+- **A broken escape in an address (`/bread/%E0%A4%A`) matches nothing.** The parameter had the raw text before, and a server that decodes the same address answers "not found".
+
 ## [2.1.0] — Built Like It Is Tested
 
 sinwan-router 2.1.0 needs **sinwan >= 2.7.0** (built with sinwan-compiler 2.x, whose output disposes computeds with their component).

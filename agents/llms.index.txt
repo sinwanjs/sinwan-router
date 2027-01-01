@@ -11,17 +11,19 @@ The package entry: every public export of `sinwan-router`, and the doc that desc
 | Export | Doc |
 | --- | --- |
 | `createRouter`, `Router`, `lazy`, `isLazyComponent` | llms.router.txt |
+| `redirect`, `notFound` | llms.answers.txt |
+| `interceptLinks`, type `InterceptLinksOptions` | llms.link-nav.txt |
 | `createRadixTree`, `radixInsert`, `radixSearch`, `buildPath`, `normalizePath`, `extractSearchParams`, types `RadixNode`, `RouteData`, `MatchResult` | llms.matcher.txt |
 | `Link`, `NavLink`, `RouterOutlet`, types `LinkProps`, `NavLinkProps`, `NavLinkClassOptions`, `NavLinkClassFunction`, `RouterOutletProps` | llms.components.txt |
 | `Routes`, `Route`, `collectRouteDefinitions`, `isRouteElement`, `layoutNodes`, types `RouteProps`, `RoutesProps` | llms.jsx-routes.txt |
-| `useRouter`, `useParams`, `useSearchParams`, `useRoute`, `useNavigate`, `usePath`, `RouterKey` | llms.hooks.txt |
-| types `RouteDefinition`, `RouteComponent`, `LazyComponent`, `MatchedRoute`, `NavigateOptions`, `RouterOptions`, `RouterScroll`, `RouterContextValue`, `LazyPeek` | llms.types.txt |
+| `useRouter`, `useParams`, `useSearchParams`, `useRoute`, `useNavigate`, `usePath`, `useLoaderData`, `RouterKey` | llms.hooks.txt |
+| types `RouteDefinition`, `RouteComponent`, `LazyComponent`, `MatchedRoute`, `NavigateOptions`, `RouterOptions`, `RouterScroll`, `RouterContextValue`, `LazyPeek`, `RouteContext`, `RouteGuard`, `GuardAnswer`, `RouteLoader`, `RouteRedirect`, `RouteNotFound`, `RouteOutcome`, `RouteResult` | llms.types.txt |
 
-Internal (not exported): llms.outlet.txt, llms.link-nav.txt, llms.scroll.txt.
+Internal (not exported): llms.outlet.txt, llms.navigation.txt, llms.scroll.txt, llms.scroll-memory.txt.
 
 ## How it works
 
-One ESM entry (`dist/index.js`) compiled with sinwan-compiler, keeping `sinwan/*` imports external: the router uses the app's Sinwan runtime (peer `sinwan >=2.0.0 <3.0.0`).
+One ESM entry (`dist/index.js`) compiled with sinwan-compiler, keeping `sinwan/*` imports external: the router uses the app's Sinwan runtime (peer `sinwan >=2.7.0 <3.0.0`).
 
 ## Examples
 
@@ -30,7 +32,7 @@ One ESM entry (`dist/index.js`) compiled with sinwan-compiler, keeping `sinwan/*
 import * as router from "sinwan-router";
 
 console.log(Object.keys(router).sort().join(" "));
-// Link NavLink Route Router RouterKey RouterOutlet Routes buildPath collectRouteDefinitions createRadixTree createRouter extractSearchParams isLazyComponent isRouteElement layoutNodes lazy normalizePath radixInsert radixSearch useNavigate useParams usePath useRoute useRouter useSearchParams
+// Link NavLink Route Router RouterKey RouterOutlet Routes buildPath collectRouteDefinitions createRadixTree createRouter extractSearchParams interceptLinks isLazyComponent isRouteElement layoutNodes lazy normalizePath notFound radixInsert radixSearch redirect useLoaderData useNavigate useParams usePath useRoute useRouter useSearchParams
 ```
 
 ## Pitfalls

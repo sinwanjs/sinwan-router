@@ -8,14 +8,19 @@ The shared types: route definitions, matches, navigation and router options.
 
 ## API
 
-- `RouteDefinition` — `{ path: string; component: RouteComponent; children?: RouteDefinition[]; meta?: Record<string, unknown> }`. `path` is a pattern (`/`, `/users/:id`, `/files/*path`); children's paths are relative to the parent (a leading `/` is ignored, `"/"` is the index route).
+- `RouteDefinition` — `{ path: string; component: RouteComponent; children?: RouteDefinition[]; meta?: Record<string, unknown>; guard?: RouteGuard; loader?: RouteLoader<unknown> }`. `path` is a pattern (`/`, `/users/:id`, `/files/*path`); children's paths are relative to the parent (a leading `/` is ignored, `"/"` is the index route).
+- `RouteContext` — what a guard and a loader get: `path` (the whole path of the navigation), `params` (of this route and its parents, not of its children), `searchParams` (a loader that reads it runs again when the query changes), `signal` (aborted when another navigation starts).
+- `RouteGuard` — `(context) => GuardAnswer | Promise<GuardAnswer>`; `GuardAnswer` is nothing (go on), `RouteRedirect` or `RouteNotFound` (llms.answers.txt).
+- `RouteLoader<T>` — `(context) => T | RouteRedirect | RouteNotFound`, or a promise of it. `useLoaderData(loader)` gives the `T`.
+- `RouteOutcome` — how a navigation ended: `{ type: "ready" } | { type: "not-found" } | { type: "error", error } | { type: "redirect", to } | { type: "cancelled" }`. `redirect` only without a `window` or to another site.
+- `RouteResult` — what one matched route has: `{ status: "ready", data } | { status: "loading" } | { status: "not-found" } | { status: "error", error }`.
 - `RouteComponent` = `SinwanComponent | LazyComponent`.
 - `LazyComponent` — `() => Promise<{ default: SinwanComponent }>`, optionally branded `_SinwanLazy` by `lazy()`.
 - `MatchedRoute` — `{ route, params, path, matchedPath, parent? }`: the deepest match links to its parent route's match; all share the same `params`; `path` is the URL path, `matchedPath` the full pattern of that level.
 - `NavigateOptions` — `{ replace?: boolean; state?: unknown; scroll?: boolean }` (`scroll: false` skips the router's scroll handling once).
-- `RouterScroll` — `"preserve"` (default: leave the scroll) or `"top"` (scroll to the top, or to the `#hash` element once the route rendered; back/forward keep the browser's restoration).
+- `RouterScroll` — `"preserve"` (default: leave the scroll) or `"top"` (scroll to the top, or to the `#hash` element once the route rendered; back/forward keep the browser's restoration, or the router's own when a route has a guard or loader).
 - `RouterOptions` — `{ initialPath?: string; scroll?: RouterScroll }`.
-- `RouterContextValue` — the shape of the router's public state and methods (`path`, `matched`, `params`, `searchParams`, `navigate`, `prefetch`, `routes`); `Router` has all of it.
+- `RouterContextValue` — the shape of the router's public state and methods (`path`, `matched`, `params`, `searchParams`, `navigate`, `prefetch`, `routes`, `isLoading`); `Router` has all of it.
 - `LazyPeek` — `{ status: "ready", component } | { status: "error", error } | { status: "loading" } | { status: "idle" }`.
 
 ## How it works
@@ -48,4 +53,4 @@ console.log(router.routes.map((r) => r.path).join(" "), router.matched?.route.me
 
 ## Related
 
-- llms.router.txt, llms.jsx-routes.txt
+- llms.router.txt, llms.jsx-routes.txt, llms.answers.txt

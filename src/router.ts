@@ -6,7 +6,7 @@
  * SSR-safe: all DOM access is guarded by `typeof window` checks.
  */
 
-import { signal, computed, untrack } from "sinwan/reactivity";
+import { batch, signal, computed, untrack } from "sinwan/reactivity";
 import type { Signal, Computed } from "sinwan/reactivity";
 import type { SinwanComponent } from "sinwan/component";
 import type {
@@ -15,6 +15,8 @@ import type {
   NavigateOptions,
   LazyComponent,
   LazyPeek,
+  RouteOutcome,
+  RouteResult,
   RouterOptions,
   RouterScroll,
 } from "./types.ts";
@@ -26,6 +28,17 @@ import {
   extractSearchParams,
   type RadixNode,
 } from "./matcher.ts";
+import { isExternalHref } from "./link-nav.ts";
+import {
+  mustRun,
+  outcomeOf,
+  runRoutes,
+  settledEntries,
+  type Destination,
+  type RouteEntry,
+} from "./navigation.ts";
+import { routeIdentity } from "./outlet.ts";
+import { createScrollMemory, type ScrollMemory } from "./scroll-memory.ts";
 import { findHashTarget, hashFromHref, nextFrame } from "./scroll.ts";
 
 function hasTrueFlag(value: object, key: string): boolean {
@@ -66,6 +79,43 @@ interface LeafData {
   [key: string]: unknown;
 }
 
+/** Redirects one navigation may follow. */
+const MAX_REDIRECTS = 10;
+
+/** A navigation on its way. */
+interface Step {
+  /** `/path?query#hash`. */
+  readonly target: string;
+  /** What happens to the history once the page is ready. `keep`: the address bar has it already. */
+  readonly history: "push" | "replace" | "keep";
+  readonly state: unknown;
+  /** What happens to the scroll position. */
+  readonly scroll: "top" | "restore" | "keep";
+  /** Run every loader again. */
+  readonly isReload: boolean;
+}
+
+interface Pending {
+  readonly step: Step;
+  readonly abort: AbortController;
+  readonly outcome: Promise<RouteOutcome>;
+}
+
+function hasWork(route: RouteDefinition): boolean {
+  return (
+    route.guard !== undefined ||
+    route.loader !== undefined ||
+    (route.children ?? []).some(hasWork)
+  );
+}
+
+/** The matches from the top route to the deepest one. */
+function chainOf(matched: MatchedRoute | null): readonly MatchedRoute[] {
+  const chain: MatchedRoute[] = [];
+  for (let match = matched ?? undefined; match; match = match.parent) chain.unshift(match);
+  return chain;
+}
+
 /** The core router instance. */
 export class Router {
   private readonly tree: RadixNode;
@@ -85,6 +135,15 @@ export class Router {
   private readonly scroll: RouterScroll;
   /** Bumped per navigation so a stale pending hash reveal is dropped. */
   private scrollToken = 0;
+  private readonly scrollMemory: ScrollMemory | null;
+  /** What the guards and loaders of the page on the screen gave, from the top route down. */
+  private readonly _entries: Signal<readonly RouteEntry[]>;
+  /** Whether the first page waits for its guards and loaders. */
+  private readonly _isWaiting: Signal<boolean>;
+  private readonly _isLoading: Signal<boolean>;
+  private pending: Pending | null = null;
+  /** The address of the page on the screen, when the browser refused to show it. */
+  private hiddenAddress: string | null = null;
 
   /**
    * @param options Router options, or the initial path (1.0 signature).
@@ -115,33 +174,7 @@ export class Router {
     this._path = signal(normalizePath(startPath));
     this._searchParams = signal(extractSearchParams(startPath));
 
-    this._matched = computed(() => {
-      const path = normalizePath(this._path.value);
-      const result = radixSearch(this.tree, path);
-      if (!result) return null;
-
-      const leaf = result.data as LeafData;
-      const params = result.params;
-
-      // Build the matched route chain (parent → child).
-      // The returned matched route is the deepest (leaf) match,
-      // with `parent` pointing up the chain to the root.
-      let parent: MatchedRoute | undefined;
-      let matched: MatchedRoute | undefined;
-      for (let i = 0; i < leaf.chain.length; i++) {
-        const entry = leaf.chain[i]!;
-        const m: MatchedRoute = {
-          route: entry.route,
-          params,
-          path,
-          matchedPath: entry.fullPattern,
-          parent: i > 0 ? parent : undefined,
-        };
-        parent = m;
-        matched = m; // last one is the deepest
-      }
-      return matched ?? null;
-    });
+    this._matched = computed(() => this.match(this._path.value));
 
     this._pathView = computed(() => this._path.value);
 
@@ -150,22 +183,65 @@ export class Router {
       return matched ? matched.params : {};
     });
 
+    const first = this.destination(startPath);
+    const mustWait = mustRun(first, []);
+    this._isWaiting = signal(mustWait);
+    this._isLoading = signal(false);
+    this._entries = signal(mustWait ? [] : settledEntries(first, []));
+    this.scrollMemory =
+      typeof window !== "undefined" && scroll === "top" && routes.some(hasWork)
+        ? createScrollMemory(window)
+        : null;
+
     // Listen to popstate on the client
     if (typeof window !== "undefined") {
       this.popstateHandler = () => {
-        const url = window.location.pathname + window.location.search;
-        this._path.value = normalizePath(url);
-        this._searchParams.value = extractSearchParams(url);
-        this.hydratedLazy.clear();
-        this.retryFailedLazyRoutes();
+        this.scrollMemory?.pause();
+        void this.begin({
+          target: window.location.pathname + window.location.search,
+          history: "keep",
+          state: undefined,
+          scroll: "restore",
+          isReload: false,
+        });
       };
       window.addEventListener("popstate", this.popstateHandler);
 
+      if (mustWait) void this.load();
       if (this.scroll === "top") {
         const initialHash = hashFromHref(window.location.hash);
         if (initialHash) this.revealHash(initialHash);
       }
     }
+  }
+
+  /** The route of a path, with its parents, or `null`. The router stays where it is. */
+  match(path: string): MatchedRoute | null {
+    const normalized = normalizePath(path);
+    const result = radixSearch(this.tree, normalized);
+    if (!result) return null;
+
+    // Build the matched route chain (parent → child). The returned match is
+    // the deepest (leaf) one, with `parent` pointing up the chain to the root.
+    const leaf = result.data as LeafData;
+    let matched: MatchedRoute | undefined;
+    for (const { route, fullPattern } of leaf.chain) {
+      matched = {
+        route,
+        params: result.params,
+        path: normalized,
+        matchedPath: fullPattern,
+        parent: matched,
+      };
+    }
+    return matched ?? null;
+  }
+
+  private destination(target: string): Destination {
+    return {
+      chain: chainOf(this.match(target)),
+      searchParams: extractSearchParams(target),
+    };
   }
 
   /** Recursively insert a route and its children into the tree. */
@@ -281,6 +357,17 @@ export class Router {
     return this._searchParams.value;
   }
 
+  /** Whether guards and loaders of a navigation are running (reactive). */
+  get isLoading(): boolean {
+    return this._isLoading.value;
+  }
+
+  /** What the guard and the loader of the matched route at a depth gave (reactive); 0 is the top route. `RouterOutlet` and `useLoaderData` read it. */
+  resultAt(depth: number): RouteResult {
+    if (this._isWaiting.value) return { status: "loading" };
+    return this._entries.value[depth]?.result ?? { status: "ready", data: undefined };
+  }
+
   /** All registered routes. */
   get routes(): RouteDefinition[] {
     return this.routeList;
@@ -289,30 +376,165 @@ export class Router {
   /**
    * Navigate to a new path. A relative `to` (`page`, `../x`, `?q=1`, `#top`)
    * is resolved against the current URL, as the browser does for a link.
+   * When a route has a guard or something to load, the page on the screen and
+   * the address bar stay until the new page is ready.
    */
   navigate(to: string, options: NavigateOptions = {}): void {
-    const target = this.resolveHref(to);
+    void this.begin({
+      target: this.resolveHref(to),
+      history: options.replace ? "replace" : "push",
+      state: options.state,
+      scroll: options.scroll === false ? "keep" : "top",
+      isReload: false,
+    });
+  }
 
-    if (typeof window !== "undefined") {
-      if (options.replace) {
-        window.history.replaceState(options.state ?? {}, "", target);
-      } else {
-        window.history.pushState(options.state ?? {}, "", target);
-      }
+  /**
+   * Waits for the guards and loaders of the first page, or for the navigation
+   * that runs now. Await it before `renderToString` and before `hydrate`. It
+   * never rejects. Without a `window`, a redirect is not followed but given
+   * back, so a server can answer with it.
+   */
+  load(): Promise<RouteOutcome> {
+    if (this.pending) return this.pending.outcome;
+    return untrack(() => this._isWaiting.value)
+      ? this.begin(this.currentStep(false))
+      : Promise.resolve(untrack(() => outcomeOf(this._entries.value)));
+  }
+
+  /** Runs the guards and loaders of this page again, such as after somebody signed in. The page stays while they run. */
+  reload(): Promise<RouteOutcome> {
+    return this.begin(this.currentStep(true));
+  }
+
+  private currentStep(isReload: boolean): Step {
+    return {
+      target: this._path.peek() + searchString(this._searchParams.peek()),
+      history: "keep",
+      state: undefined,
+      scroll: "keep",
+      isReload,
+    };
+  }
+
+  /** Starts a navigation, which ends the one before. It is done at once when there is nothing to wait for. */
+  private begin(step: Step): Promise<RouteOutcome> {
+    const now = this.pending;
+    if (now && step.history === "push" && now.step.history === "push" && now.step.target === step.target)
+      return now.outcome;
+    this.cancel();
+    const destination = this.destination(step.target);
+    const before = untrack(() => this._entries.value);
+    if (!step.isReload && !mustRun(destination, before)) {
+      const outcome = this.commit(step, settledEntries(destination, before));
+      this.retryFailedLazyRoutes();
+      return Promise.resolve(outcome);
     }
+    const abort = new AbortController();
+    const outcome = this.follow(step, abort.signal);
+    this.pending = { step, abort, outcome };
+    this._isLoading.value = true;
+    return outcome;
+  }
 
-    this._path.value = normalizePath(target);
-    this._searchParams.value = extractSearchParams(target);
+  private cancel(): void {
+    this.pending?.abort.abort();
+    this.pending = null;
+  }
+
+  /** Runs guards and loaders, and goes on to where they redirect. A guard can start another navigation, so nothing runs before this one is known. */
+  private async follow(first: Step, signal: AbortSignal): Promise<RouteOutcome> {
+    await Promise.resolve();
+    if (signal.aborted) return { type: "cancelled" };
+    const aborted = new Promise<null>((resolve) =>
+      signal.addEventListener("abort", () => resolve(null)),
+    );
+    let step = first;
+    for (let redirects = 0; ; redirects += 1) {
+      const destination = this.destination(step.target);
+      const { chain } = destination;
+      const components = chain.flatMap(({ route, matchedPath }) =>
+        isLazyComponent(route.component) ? [this.loadLazy(matchedPath, route.component)] : [],
+      );
+      const before = step.isReload ? [] : untrack(() => this._entries.value);
+      const found = await Promise.race([aborted, runRoutes(destination, before, signal)]);
+      if (found === null || signal.aborted) return { type: "cancelled" };
+      if (!("answer" in found)) {
+        await Promise.race([aborted, Promise.allSettled(components)]);
+        return signal.aborted ? { type: "cancelled" } : this.commit(step, found);
+      }
+
+      if (isExternalHref(found.to)) return this.leave(found.to, step, found.replace);
+      const url = new URL(found.to, ROUTER_ORIGIN + step.target);
+      const target = url.pathname + url.search + url.hash;
+      if (typeof window === "undefined") {
+        this.pending = null;
+        this._isLoading.value = false;
+        return { type: "redirect", to: target };
+      }
+      if (redirects === MAX_REDIRECTS)
+        return this.commit(step, failed(chain, `More than ${MAX_REDIRECTS} redirects, the last one to ${target}`));
+      step = {
+        ...step,
+        target,
+        history: found.replace || step.history !== "push" ? "replace" : "push",
+        scroll: "top",
+      };
+    }
+  }
+
+  /** Sends the browser to another site. */
+  private leave(to: string, step: Step, replace: boolean): RouteOutcome {
+    if (!/^(https?:)?\/\//i.test(to))
+      return this.commit(step, failed(this.destination(step.target).chain, `Cannot redirect to ${to}`));
+    this.pending = null;
+    this._isLoading.value = false;
+    if (typeof window !== "undefined") {
+      if (replace || step.history !== "push") window.location.replace(to);
+      else window.location.assign(to);
+    }
+    return { type: "redirect", to };
+  }
+
+  /** Shows a page that is ready. */
+  private commit(
+    { target, history, state, scroll }: Step,
+    entries: readonly RouteEntry[],
+  ): RouteOutcome {
+    this.pending = null;
+    if (typeof window !== "undefined" && history !== "keep") {
+      this.hiddenAddress = writeAddress(target, state ?? {}, history) ? null : target;
+    }
+    batch(() => {
+      this._path.value = normalizePath(target);
+      this._searchParams.value = extractSearchParams(target);
+      this._entries.value = entries;
+      this._isWaiting.value = false;
+      this._isLoading.value = false;
+    });
     this.hydratedLazy.clear();
-    this.retryFailedLazyRoutes();
-    if (options.scroll !== false) this.applyScroll(target);
+    if (scroll === "top") this.applyScroll(target);
+    if (scroll === "restore") this.restoreScroll();
+    else this.scrollMemory?.keep();
+    return outcomeOf(entries);
+  }
+
+  /** After "back" or "forward": puts the page where it was, once it is drawn. */
+  private restoreScroll(): void {
+    const token = ++this.scrollToken;
+    if (!this.scrollMemory) return;
+    void this.whenRouteRendered().then(() => {
+      if (token === this.scrollToken) this.scrollMemory?.restore();
+    });
   }
 
   /** `to` as an absolute in-app URL (`/path?query#hash`). */
   private resolveHref(to: string): string {
     if (to.startsWith("/") && !to.startsWith("//")) return to;
     const base =
-      typeof window !== "undefined"
+      this.hiddenAddress !== null
+        ? ROUTER_ORIGIN + this.hiddenAddress
+        : typeof window !== "undefined"
         ? window.location.href
         : `${ROUTER_ORIGIN}${this._path.peek()}${searchString(this._searchParams.peek())}`;
     const url = new URL(to, base);
@@ -370,8 +592,9 @@ export class Router {
     });
   }
 
-  /** Waits for the matched chain's lazy components, then one frame for the DOM. */
+  /** Waits for the page that is loading and the lazy components of the matched chain, then one frame for the DOM. */
   private async whenRouteRendered(): Promise<void> {
+    await this.pending?.outcome;
     const loads: Promise<SinwanComponent>[] = [];
     for (let m = this._matched.value ?? undefined; m; m = m.parent) {
       if (isLazyComponent(m.route.component)) {
@@ -437,8 +660,11 @@ export class Router {
     return undefined;
   }
 
-  /** Clean up event listeners and drop this instance's lazy cache. */
+  /** Clean up event listeners, stop what is loading and drop this instance's lazy cache. */
   dispose(): void {
+    this.cancel();
+    this._isLoading.value = false;
+    this.scrollMemory?.dispose();
     if (this.popstateHandler && typeof window !== "undefined") {
       window.removeEventListener("popstate", this.popstateHandler);
       this.popstateHandler = null;
@@ -448,6 +674,31 @@ export class Router {
     this.lazyCache.clear();
     this.lazyErrors.clear();
     this.lazyInflight.clear();
+  }
+}
+
+/** The entries of a page that shows an error in the place of its top route. */
+function failed(chain: readonly MatchedRoute[], message: string): readonly RouteEntry[] {
+  return chain.slice(0, 1).map((top) => ({
+    route: top.route,
+    identity: routeIdentity(top),
+    query: null,
+    result: { status: "error", error: new Error(message) },
+  }));
+}
+
+/**
+ * Puts an address in the address bar. `false` when the browser refuses it:
+ * Safari does so in a sandboxed frame, and after 100 navigations in 30 seconds.
+ */
+function writeAddress(target: string, state: unknown, history: "push" | "replace"): boolean {
+  try {
+    if (history === "push") window.history.pushState(state, "", target);
+    else window.history.replaceState(state, "", target);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && error.name === "SecurityError") return false;
+    throw error;
   }
 }
 

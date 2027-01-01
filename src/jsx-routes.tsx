@@ -10,6 +10,8 @@ import { RouterKey } from "./hooks.ts";
 import type {
   RouteComponent,
   RouteDefinition,
+  RouteGuard,
+  RouteLoader,
   RouterOptions,
   RouterScroll,
 } from "./types.ts";
@@ -43,6 +45,8 @@ function routePropsRecord(props: RouteProps): Record<string, unknown> {
     component: props.component,
   };
   if (props.meta !== undefined) record.meta = props.meta;
+  if (props.guard !== undefined) record.guard = props.guard;
+  if (props.loader !== undefined) record.loader = props.loader;
   if (props.children !== undefined) record.children = props.children;
   return record;
 }
@@ -106,6 +110,8 @@ function routeNodeToDefinition(node: unknown): RouteDefinition | null {
       component: node.component,
     };
     if (node.meta) def.meta = node.meta;
+    if (node.guard) def.guard = node.guard;
+    if (node.loader) def.loader = node.loader;
     if (node.children && node.children.length > 0) def.children = node.children;
     return def;
   }
@@ -124,6 +130,8 @@ function routeNodeToDefinition(node: unknown): RouteDefinition | null {
   if (meta != null && typeof meta === "object") {
     def.meta = meta as Record<string, unknown>;
   }
+  if (typeof props.guard === "function") def.guard = props.guard as RouteGuard;
+  if (typeof props.loader === "function") def.loader = props.loader as RouteLoader<unknown>;
   const nested = nestedDefinitions(props.children ?? node.children);
   if (nested) def.children = nested;
   return def;

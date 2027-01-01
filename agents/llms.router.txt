@@ -26,18 +26,23 @@ State (each getter reads a signal or computed, so it tracks inside `computed`, `
 | `params` | the matched params (`{}` when nothing matches) |
 | `searchParams` | a `URLSearchParams` of the query, new on every navigation |
 | `routes` | every route definition, children included, in insertion order |
+| `isLoading` | whether guards and loaders of a navigation are running |
 | `lazyTick` | a counter bumped when a lazy load succeeds or fails |
 
 Methods:
 
-- `navigate(to, options?)` — resolves `to` against the current URL like a browser link (`page`, `../x`, `?q=1`, `#top` are relative; `/x` absolute), `history.pushState`s it (or `replaceState` with `{ replace: true }`, `state` as the history state), then updates `path` and `searchParams`. A lazy route of the new match that failed before is loaded again. With `scroll: "top"` (router option) it scrolls to the top, then to the `#hash` element once the route rendered; `{ scroll: false }` skips that once. On the server only the signals change.
+- `navigate(to, options?)` — resolves `to` against the current URL like a browser link (`page`, `../x`, `?q=1`, `#top` are relative; `/x` absolute), `history.pushState`s it (or `replaceState` with `{ replace: true }`, `state` as the history state), then updates `path` and `searchParams`. A lazy route of the new match that failed before is loaded again. With `scroll: "top"` (router option) it scrolls to the top, then to the `#hash` element once the route rendered; `{ scroll: false }` skips that once. On the server only the signals change. When a matched route has a guard, or a loader that must run, the page on the screen, `path` and the address bar stay until the new page is ready (llms.navigation.txt); then all change together. A newer navigation ends it, and a second click on the same link does nothing. When the browser refuses the new address (Safari in a sandboxed frame, or after 100 navigations in 30 seconds), the page changes and only the address bar stays; relative addresses then start from the page on the screen.
+- `load(): Promise<RouteOutcome>` — waits for the guards and loaders of the first page, or for the navigation that runs now. A browser starts the first page by itself; on a server nothing runs before `load()`. Await it before `renderToString` and before `hydrate`. It never rejects. Without a `window` a redirect is given back and not followed, so a server can answer 302; `not-found` is a 404.
+- `reload(): Promise<RouteOutcome>` — guards and loaders of the current page again, such as after somebody signed in or out. The elements stay, and `useLoaderData` changes.
+- `match(path): MatchedRoute | null` — the route of a path, without going there.
+- `resultAt(depth): RouteResult` — what the guard and the loader of the matched route at a depth gave (reactive); 0 is the top route. `RouterOutlet` and `useLoaderData` read it.
 - `prefetch(path)` — starts loading the lazy component of the route `path` matches (browser only; no-op when it is ready or loading).
 - `resolveComponent(route): Promise<SinwanComponent>` — the component of a route, loading it if lazy (shares the cache).
 - `peekLazy(cacheKey): LazyPeek` — `{ status: "ready" | "loading" | "error" | "idle", … }` for a route pattern (`/users/:id`).
 - `ensureLazy(cacheKey, loader)` — starts a load when the key is `idle`.
 - `loadLazy(cacheKey, loader): Promise<SinwanComponent>` — the load of a lazy route (cached, in flight, or started now); the outlet throws it on the server and while hydrating.
 - `markHydratedLazy(cacheKey)`, `isHydratedLazy(cacheKey)` — internal (`RouterOutlet`): a lazy route hydrated by suspending keeps its outlet key until the next navigation.
-- `dispose()` — removes the `popstate` listener and drops the lazy cache (`<Routes>` calls it when it unmounts).
+- `dispose()` — removes the listeners, stops what is loading and drops the lazy cache (`<Routes>` calls it when it unmounts).
 
 ### `lazy(loader: () => Promise<{ default: SinwanComponent }>): LazyComponent`
 
@@ -100,7 +105,30 @@ const [a, b] = await Promise.all([router.resolveComponent(route), router.resolve
 console.log(a === b, loads, router.peekLazy("/admin").status); // true 1 ready
 ```
 
+```ts
+// any environment (Bun): a guard and a loader, as a server uses them
+import { createRouter, redirect, type RouteContext } from "sinwan-router";
+import { cc } from "sinwan/component";
+
+const Page = cc(() => null);
+const routesFor = (user: string | null) => [
+  {
+    path: "/orders/:id",
+    component: Page,
+    guard: ({ path }: RouteContext) => (user ? undefined : redirect(`/sign-in?back=${encodeURIComponent(path)}`)),
+    loader: ({ params }: RouteContext) => ({ id: params.id, owner: user }),
+  },
+];
+const visit = (user: string | null) => createRouter(routesFor(user), { initialPath: "/orders/7" });
+console.log(await visit(null).load()); // { type: "redirect", to: "/sign-in?back=%2Forders%2F7" }
+const router = visit("Ada");
+console.log(router.resultAt(0).status, (await router.load()).type, router.resultAt(0)); // loading ready { status: "ready", data: { id: "7", owner: "Ada" } }
+```
+
 ## Pitfalls
+
+- **A guard is not protection.** It runs in the browser. The server must check every request.
+- `router.path` right after `navigate()` is still the old path when the new page waits for a guard or loader: `await router.load()`.
 
 - **Lazy loaders without `import(…)` need `lazy()`**: `component: () => fetchModule()` is rendered as a component.
 - **Destructuring router state in a body copies it**: `const { id } = router.params` reads once; read `router.params.id` where it is used.
@@ -109,6 +137,7 @@ console.log(a === b, loads, router.peekLazy("/admin").status); // true 1 ready
 
 ## Related
 
+- llms.navigation.txt, llms.answers.txt — guards, loaders, redirects
 - llms.matcher.txt — how paths match
 - llms.components.txt — `RouterOutlet`, `Link`, `NavLink`
 - llms.hooks.txt — `RouterKey`, `useRouter`

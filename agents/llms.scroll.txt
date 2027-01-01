@@ -54,7 +54,7 @@ console.log(calls); // [ "top", "into #café" ]
 ## Pitfalls
 
 - Use `scroll-margin-top` on targets under a sticky header.
-- Back/forward are not handled: the browser restores the scroll position.
+- Back/forward are not handled here: the browser restores the scroll position, or llms.scroll-memory.txt when pages load something.
 
 ## Related
 

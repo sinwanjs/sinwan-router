@@ -1,0 +1,49 @@
+# sinwan-router — answers
+
+> Source: src/answers.ts · Import: sinwan-router · Types: dist/answers.d.ts
+
+## Purpose
+
+What a `guard` or a `loader` answers when the visitor must go somewhere else, or when there is nothing at the address.
+
+## API
+
+- `redirect(to, options?): RouteRedirect` — go to `to`, an address of the app (absolute or relative to the address of the navigation) or a whole `http(s)` URL of another site. `options.replace` (default `false`) also takes the place of the page the visitor comes from, so "back" skips it.
+- `notFound(): RouteNotFound` — the outlet of this route shows its `notFound` view. Its parents stay on the page.
+- `isAnswer(value)` — internal: whether a value was made by one of them.
+
+Return them, or throw them from a function that the guard or loader calls.
+
+## How it works
+
+Both are plain objects marked with a symbol from the global registry, so two copies of the package understand each other and data that happens to have an `answer` field stays data.
+
+## Examples
+
+```ts
+// any environment (Bun)
+import { createRouter, notFound, redirect, type RouteContext } from "sinwan-router";
+import { cc } from "sinwan/component";
+
+const Page = cc(() => null);
+const user = null;
+const signedIn = ({ path }: RouteContext) =>
+  user ? undefined : redirect(`/sign-in?back=${encodeURIComponent(path)}`);
+const routes = [
+  { path: "/orders", component: Page, guard: signedIn },
+  { path: "/bread/:slug", component: Page, loader: ({ params }: RouteContext) => (params.slug === "rye" ? { name: "Rye" } : notFound()) },
+];
+const at = (initialPath: string) => createRouter(routes, { initialPath }).load();
+console.log(await at("/orders")); // { type: "redirect", to: "/sign-in?back=%2Forders" }
+console.log(await at("/bread/none"), await at("/bread/rye")); // { type: "not-found" } { type: "ready" }
+```
+
+## Pitfalls
+
+- Check an address that comes from the visitor, such as `?back=`, before you pass it to `redirect`: a whole URL leads to another site. Schemes other than `http` and `https` are refused.
+- More than 10 redirects in one navigation end with the `error` view.
+
+## Related
+
+- llms.navigation.txt — when guards and loaders run
+- llms.types.txt — `RouteGuard`, `RouteLoader`, `RouteOutcome`

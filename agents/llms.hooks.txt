@@ -15,6 +15,7 @@ Access to the router from components: `RouterKey` is the injection key you `prov
 - `useParams(): Record<string, string>` — a live view of the params: `params.id` reads the current value on every access (`in`, `Object.keys`, spread too).
 - `useSearchParams(): URLSearchParams` — a live view of the query: `get`, `has`, `getAll`, `size`, iteration and `toString` read the current URL.
 - `useNavigate(): (to, options?) => void` — `router.navigate`, bound (safe to pass as a callback).
+- `useLoaderData(loader): Computed<T>` — what the `loader` of a matched route gave: read `.value`. Pass the function that stands at `loader` in the route; it finds the route and gives the type. It follows `router.reload()` and navigations that keep the component, and throws when no matched route has that loader.
 
 ## How it works
 

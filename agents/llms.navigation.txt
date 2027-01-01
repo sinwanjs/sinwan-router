@@ -1,0 +1,60 @@
+# sinwan-router — navigation
+
+> Source: src/navigation.ts · Import: internal (used by `Router`) · Types: dist/navigation.d.ts
+
+## Purpose
+
+Runs the guards and loaders of one navigation, and decides which loaders are not needed again.
+
+## API
+
+All internal.
+
+- `runRoutes(destination, before, signal): Promise<RunResult>` — the guards from the parent down, one after another; then every needed loader at once. Gives the `RouteEntry` of each route, or the first `RouteRedirect`, or `null` when it was aborted between two guards.
+- `mustRun(destination, before)` — whether a navigation waits: a guard always runs, a loader only for something new.
+- `settledEntries(destination, before)` — the entries of a page that does not wait.
+- `outcomeOf(entries): RouteOutcome` — the first route from the top without a page, or with an error, decides.
+- Types: `RouteEntry` (`route`, `identity`, `query`, `result`), `Destination` (`chain`, `searchParams`), `RunResult`.
+
+## How it works
+
+- A loader does not run again while its route shows the same (`routeIdentity`, llms.outlet.txt) and it gave data. When it has read `context.searchParams`, another query makes it run again too.
+- `context.params` holds the parameters of the route and its parents only: one of a child would be old as soon as the child changes.
+- A guard or loader that answers `notFound()` or fails closes the chain there: for a guard, no loader below it runs.
+
+## Examples
+
+Internal functions; this shows the order through a router.
+
+```ts
+// any environment (Bun)
+import { createRouter, type RouteContext } from "sinwan-router";
+import { cc } from "sinwan/component";
+
+const Page = cc(() => null);
+const log: string[] = [];
+const load = (name: string) => ({ params }: RouteContext) => void log.push(`${name} ${JSON.stringify(params)}`);
+const router = createRouter(
+  [{ path: "/teams/:team", component: Page, guard: () => void log.push("guard"), loader: load("team"),
+     children: [{ path: "/:id", component: Page, loader: load("member") }] }],
+  { initialPath: "/teams/red/1" },
+);
+await router.load();
+router.navigate("/teams/red/2"); // the team stays: only the guard and the member run
+await router.load();
+console.log(log.join("\n"));
+// guard
+// team {"team":"red"}
+// member {"team":"red","id":"1"}
+// guard
+// member {"team":"red","id":"2"}
+```
+
+## Pitfalls
+
+- A loader that reads `context.path` is not run again when only the child changes: it is the whole path.
+
+## Related
+
+- llms.router.txt — `navigate`, `load`, `reload`
+- llms.answers.txt — `redirect`, `notFound`

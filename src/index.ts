@@ -32,6 +32,9 @@
 // Core router
 export { createRouter, Router, isLazyComponent, lazy } from "./router.ts";
 
+// What guards and loaders answer
+export { redirect, notFound } from "./answers.ts";
+
 // Path matching utilities (radix tree based)
 export {
   createRadixTree,
@@ -61,6 +64,10 @@ export {
 } from "./jsx-routes.tsx";
 export type { RouteProps, RoutesProps } from "./jsx-routes.tsx";
 
+// Ordinary links
+export { interceptLinks } from "./link-nav.ts";
+export type { InterceptLinksOptions } from "./link-nav.ts";
+
 // Hooks
 export {
   useRouter,
@@ -69,6 +76,7 @@ export {
   useRoute,
   useNavigate,
   usePath,
+  useLoaderData,
   RouterKey,
 } from "./hooks.ts";
 
@@ -83,4 +91,12 @@ export type {
   RouterScroll,
   RouterContextValue,
   LazyPeek,
+  RouteContext,
+  RouteGuard,
+  GuardAnswer,
+  RouteLoader,
+  RouteRedirect,
+  RouteNotFound,
+  RouteOutcome,
+  RouteResult,
 } from "./types.ts";

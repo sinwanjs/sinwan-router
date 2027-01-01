@@ -9,9 +9,11 @@
 
 import { inject } from "sinwan/component";
 import type { InjectionKey } from "sinwan/component";
+import { computed } from "sinwan/reactivity";
 import type { Computed } from "sinwan/reactivity";
+import { getMatchAtDepth } from "./outlet.ts";
 import type { Router } from "./router.ts";
-import type { MatchedRoute, NavigateOptions } from "./types.ts";
+import type { MatchedRoute, NavigateOptions, RouteLoader } from "./types.ts";
 
 /** Injection key for the router instance. */
 export const RouterKey: InjectionKey<Router> = Symbol("sinwan.router");
@@ -119,4 +121,38 @@ export function useNavigate(): (to: string, options?: NavigateOptions) => void {
  */
 export function usePath(): Computed<string> {
   return useRouter().pathComputed;
+}
+
+/** What a loader gave for the matched route that has it, or `null` when no matched route has it. */
+function dataOf<T>(router: Router, loader: RouteLoader<T>): { readonly data: T } | null {
+  for (let depth = 0, match = getMatchAtDepth(router.matched, depth); match; ) {
+    const result = router.resultAt(depth);
+    if (match.route.loader === loader && result.status === "ready")
+      return { data: result.data as T };
+    depth += 1;
+    match = getMatchAtDepth(router.matched, depth);
+  }
+  return null;
+}
+
+/**
+ * What the loader of a route gave, as a computed: read `.value`. Pass the
+ * function that stands at `loader` in the route, which also gives the type.
+ * It follows `router.reload()` and navigations that keep the component.
+ *
+ * @example
+ * ```tsx
+ * const loadUser = ({ params, signal }: RouteContext) => fetchUser(params.id, signal);
+ * // { path: "/users/:id", component: User, loader: loadUser }
+ * const user = useLoaderData(loadUser);
+ * return <h1>{user.value.name}</h1>;
+ * ```
+ */
+export function useLoaderData<T>(loader: RouteLoader<T>): Computed<T> {
+  const router = useRouter();
+  const first = dataOf(router, loader);
+  if (!first)
+    throw new Error("useLoaderData() was given a function that is not the loader of a matched route.");
+  let last = first;
+  return computed(() => (last = dataOf(router, loader) ?? last).data);
 }

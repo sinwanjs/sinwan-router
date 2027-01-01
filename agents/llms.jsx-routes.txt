@@ -14,7 +14,7 @@ Declare routes in JSX: `<Routes>` collects its `<Route>` children into a router,
 
 ### `Route(props: RouteProps): SinwanElement`
 
-A marker element: `path`, `component`, `meta`, and `children` (nested `<Route>` elements, or `RouteDefinition` objects). It renders nothing by itself. `RouteProps` is `RouteDefinition` with JSX children. `ROUTE_TYPE` is its element tag (`Symbol.for("sinwan.router.Route")`).
+A marker element: `path`, `component`, `meta`, `guard`, `loader`, and `children` (nested `<Route>` elements, or `RouteDefinition` objects). It renders nothing by itself. `RouteProps` is `RouteDefinition` with JSX children. `ROUTE_TYPE` is its element tag (`Symbol.for("sinwan.router.Route")`).
 
 ### Helpers
 

@@ -13,9 +13,9 @@ The three components that use the router from context (`provide(RouterKey, route
 | Prop | Default | Meaning |
 | --- | --- | --- |
 | `depth` | `0` | Which level of the matched chain to render: `0` the top route, `1` its child, … A layout route renders `<RouterOutlet depth={1} />` for its children. |
-| `notFound` | built-in styled 404 (shows the path, a home link) | Rendered at depth 0 when nothing matches. Deeper outlets render nothing. |
-| `fallback` | built-in "Loading..." | Rendered while a lazy route loads. |
-| `error` | built-in "Failed to load page" | Rendered with `{ error }` when a lazy route failed. |
+| `notFound` | built-in styled 404 (shows the path, a home link) | Rendered at depth 0 when nothing matches (deeper outlets then render nothing), and at any depth when the guard or loader of that route answers `notFound()`. |
+| `fallback` | built-in "Loading..." | Rendered while a lazy route loads, and while the first page waits for its guards and loaders. Later navigations keep the old page instead. |
+| `error` | built-in "Failed to load page" | Rendered with `{ error }` when a lazy route, a guard or a loader failed. |
 
 `RouterOutletProps` is the type. The component re-renders through a `<Key>` (from `sinwan/control-flow`) keyed by the route at this depth and its own params, so a layout stays mounted when only a child changes, and a route remounts when its own params change (`/users/1` → `/users/2`). Pass components to `notFound`/`fallback`/`error` (a zero-argument arrow is read as a getter: use a named component).
 

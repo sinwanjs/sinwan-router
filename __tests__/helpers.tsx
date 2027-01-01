@@ -138,7 +138,7 @@ export function asKey(node: unknown): KeyVNode {
   };
 }
 
-const DOM_GLOBALS = ["window", "document", "Node", "Element", "HTMLElement", "SVGElement", "Text", "Comment", "DocumentFragment", "Event", "MouseEvent"] as const;
+const DOM_GLOBALS = ["window", "document", "Node", "Element", "HTMLElement", "HTMLAnchorElement", "SVGElement", "Text", "Comment", "DocumentFragment", "Event", "MouseEvent"] as const;
 
 /**
  * Installs a happy-dom window and its DOM constructors as globals (compiled

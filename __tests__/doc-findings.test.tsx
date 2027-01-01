@@ -179,10 +179,10 @@ describe("8–10. matcher", () => {
     expect(extractSearchParams("/a#h?x=1").get("x")).toBeNull();
   });
 
-  test("a malformed escape is kept raw instead of throwing", () => {
+  test("a malformed escape matches nothing instead of throwing", () => {
     const tree = createRadixTree();
     radixInsert(tree, "/u/:id", {});
-    expect(radixSearch(tree, "/u/%E0%A4%A")?.params.id).toBe("%E0%A4%A");
+    expect(radixSearch(tree, "/u/%E0%A4%A")).toBeNull();
   });
 
   test("buildPath fills wildcards", () => {

@@ -64,13 +64,19 @@ function lazyStatusSuffix(router: Router, matched: MatchedRoute): string {
 /**
  * Key value for `<Key>` at an outlet depth.
  * Reads `lazyTick` so load completion re-evaluates without a same-path navigate.
+ * A route whose guard or loader found no page or failed has a key of its own.
  * Unchanged identities do not remount parent layouts.
  */
 export function computeOutletKey(router: Router, depth: number): string {
   void router.lazyTick;
+  const { status } = router.resultAt(depth);
+  if (status === "loading") return `__loading:${depth}`;
   const matched = getMatchAtDepth(router.matched, depth);
   if (!matched) {
     return depth > 0 ? `__empty:${depth}` : "__notfound__";
   }
-  return `${routeIdentity(matched)}:${lazyStatusSuffix(router, matched)}`;
+  const identity = routeIdentity(matched);
+  return status === "ready"
+    ? `${identity}:${lazyStatusSuffix(router, matched)}`
+    : `${identity}:${status}`;
 }

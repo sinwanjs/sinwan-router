@@ -28,7 +28,65 @@ export interface RouteDefinition {
   children?: RouteDefinition[];
   /** Optional metadata for the route (e.g. title, breadcrumb). */
   meta?: Record<string, unknown>;
+  /** Runs before each navigation to this route or below it, from the parent down. It can answer with `redirect()` or `notFound()`. */
+  guard?: RouteGuard;
+  /** Loads what the component reads with `useLoaderData(loader)`. The page before it stays until every loader of the new one is done. */
+  loader?: RouteLoader<unknown>;
 }
+
+// ─── Guards and Loaders ────────────────────────────────────
+
+/** What a guard and a loader know about the navigation. */
+export interface RouteContext {
+  /** The whole path of the navigation. */
+  readonly path: string;
+  /** The parameters in the pattern of this route and of its parents, not those of its children. */
+  readonly params: Readonly<Record<string, string>>;
+  /** The query of the navigation. A loader that reads it runs again when the query changes. */
+  readonly searchParams: URLSearchParams;
+  /** Aborted when another navigation starts. */
+  readonly signal: AbortSignal;
+}
+
+/** Answer of a guard or loader: go to another address. Made by `redirect()`. */
+export interface RouteRedirect {
+  readonly answer: "redirect";
+  readonly to: string;
+  readonly replace: boolean;
+}
+
+/** Answer of a guard or loader: there is nothing at this address. Made by `notFound()`. */
+export interface RouteNotFound {
+  readonly answer: "not-found";
+}
+
+/** What a guard answers. Nothing means that the navigation goes on. */
+export type GuardAnswer = void | RouteRedirect | RouteNotFound;
+
+/** Decides whether a route may be opened. It runs in the browser, so it guides people and protects nothing. */
+export type RouteGuard = (context: RouteContext) => GuardAnswer | Promise<GuardAnswer>;
+
+/** Loads the data of a route. */
+export type RouteLoader<T> = (
+  context: RouteContext,
+) => T | RouteRedirect | RouteNotFound | Promise<T | RouteRedirect | RouteNotFound>;
+
+/** How a navigation ended. */
+export type RouteOutcome =
+  | { readonly type: "ready" }
+  | { readonly type: "not-found" }
+  | { readonly type: "error"; readonly error: unknown }
+  /** Only without a `window`, or when the address is on another site: the caller sends the visitor there. */
+  | { readonly type: "redirect"; readonly to: string }
+  /** Another navigation took its place. */
+  | { readonly type: "cancelled" };
+
+/** What the loader of one matched route gave. */
+export type RouteResult =
+  | { readonly status: "ready"; readonly data: unknown }
+  | { readonly status: "loading" }
+  | { readonly status: "not-found" }
+  | { readonly status: "error"; readonly error: unknown };
 
 /** A matched route with extracted parameters. */
 export interface MatchedRoute {
@@ -74,7 +132,9 @@ export interface RouterOptions {
   /**
    * Window scroll after `navigate()` (Link, NavLink, `useNavigate`).
    * With `"top"`, the hash of the first page load is revealed too.
-   * Back/forward keep the browser's own scroll restoration.
+   * Back/forward keep the browser's own scroll restoration, unless a route has
+   * a guard or a loader: the router then puts the page back where it was, once
+   * it is drawn (in browsers with the Navigation API).
    * @default "preserve"
    */
   scroll?: RouterScroll;
@@ -98,6 +158,8 @@ export interface RouterContextValue {
   prefetch: (path: string) => void;
   /** All registered routes. */
   readonly routes: RouteDefinition[];
+  /** Whether guards and loaders of a navigation are running (reactive). */
+  readonly isLoading: boolean;
 }
 
 /** Snapshot of a lazy route's load state. */

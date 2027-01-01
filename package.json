@@ -1,7 +1,7 @@
 {
   "name": "sinwan-router",
-  "version": "2.1.0",
-  "description": "Client-side router for Sinwan apps — declarative route matching, params, lazy loading, and prefetching built on Sinwan's reactivity system.",
+  "version": "2.2.0",
+  "description": "Client-side router for Sinwan apps — declarative route matching, params, guards, loaders, lazy loading, and prefetching built on Sinwan's reactivity system.",
   "author": "Mohammed Ben Cheikh",
   "license": "MIT",
   "bugs": "https://github.com/sinwanjs/sinwan-router/issues",
@@ -48,9 +48,9 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "bun-plugin-sinwan": "^2.0.1",
+    "bun-plugin-sinwan": "^2.2.0",
     "happy-dom": "^21.0.4",
-    "sinwan": "^2.7.3",
-    "sinwan-compiler": "^2.0.4"
+    "sinwan": "^2.9.0",
+    "sinwan-compiler": "^2.2.2"
   }
 }

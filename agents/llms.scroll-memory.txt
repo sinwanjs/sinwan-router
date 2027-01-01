@@ -1,0 +1,41 @@
+# sinwan-router — scroll-memory
+
+> Source: src/scroll-memory.ts · Import: internal (used by the router's `scroll: "top"`) · Types: dist/scroll-memory.d.ts
+
+## Purpose
+
+Puts a page back where it was after "back" or "forward", when the page is drawn some time after the address changed because it has a guard or a loader.
+
+## API
+
+All internal.
+
+- `createScrollMemory(win): ScrollMemory | null` — `null` in a browser without the Navigation API, which cannot tell history entries apart; the browser then scrolls by itself.
+- `ScrollMemory` — `pause()` (the address is already the next one, the page is still the old one), `keep()` (remember where the page is now), `restore()` (go to where this entry was), `dispose()`.
+
+## How it works
+
+It sets `history.scrollRestoration` to `"manual"`, because the browser would scroll the old page while the new one loads, and keeps the last position of each entry by its key. On `pagehide` it gives the job back to the browser, so a reload is the browser's own business: a page that is still loading then can start at the top. An entry without a known position, such as a jump to `#faq`, is left alone.
+
+## Examples
+
+Internal function; this shows when a router uses it.
+
+```ts
+// any environment (Bun)
+import { createRouter } from "sinwan-router";
+import { cc } from "sinwan/component";
+
+const List = cc(() => null);
+// With a loader or guard in one of the routes and scroll: "top", the router restores the position.
+const router = createRouter([{ path: "/", component: List, loader: () => [1, 2, 3] }], { scroll: "top" });
+console.log((await router.load()).type); // ready
+```
+
+## Pitfalls
+
+- Only the window is remembered, not elements that scroll by themselves.
+
+## Related
+
+- llms.scroll.txt, llms.router.txt

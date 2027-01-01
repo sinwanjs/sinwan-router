@@ -10,11 +10,12 @@ Path matching for the router: a radix tree (one node per path segment) that find
 
 - `createRadixTree(): RadixNode` — an empty root.
 - `radixInsert(root, pattern, data: RouteData)` — adds a pattern: static segments (`users`), params (`:id`), a wildcard (`*` or `*name`, last segment). The same pattern twice replaces the data.
-- `radixSearch(root, path): MatchResult | null` — `{ data, params, matchedPath }` (`matchedPath` is the pattern, `/users/:id`, a wildcard as `/*`). Static children are tried first, then params, then a wildcard, with backtracking: `/users/new` beats `/users/:id`, and a param branch that fails deeper falls back to a wildcard. Param values are URI-decoded (a malformed escape such as `%E0%A4%A` is kept as written); a wildcard's value is the rest of the path (raw), in `params[name]` or `params._wildcard` for a bare `*`, and `""` when nothing remains.
+- `radixSearch(root, path): MatchResult | null` — `{ data, params, matchedPath }` (`matchedPath` is the pattern, `/users/:id`, a wildcard as `/*`). Static children are tried first, then params, then a wildcard, with backtracking: `/users/new` beats `/users/:id`, and a param branch that fails deeper falls back to a wildcard. Segments are compared without percent-encoding on both sides, so `/%D8%B9%D9%86` matches the pattern `/عن`. A path with a malformed escape such as `%E0%A4%A` matches nothing. Param values are URI-decoded; a wildcard's value is the rest of the path (raw), in `params[name]` or `params._wildcard` for a bare `*`, and `""` when nothing remains.
 - `normalizePath(path)` — drops the query and hash, adds a leading `/`, removes a trailing `/` (except the root).
+- `decodePath(path)` — internal: a path without percent-encoding (a malformed segment as written).
 - `extractSearchParams(url): URLSearchParams` — the query of a URL string (the `#hash` is not part of it).
 - `buildPath(pattern, params)` — replaces `:name` with the encoded value and a wildcard with the rest of the path (`*name` from `params.name`, `*` from `params._wildcard` or empty; each segment encoded, slashes kept); throws `Missing param "name" for pattern "…"`.
-- Types: `RadixNode` (`prefix`, `children`, `isParam`, `paramName`, `isWildcard`, `route`), `RouteData` (any record), `MatchResult`.
+- Types: `RadixNode` (`prefix`, `literal` (the prefix without percent-encoding), `children`, `isParam`, `paramName`, `isWildcard`, `route`), `RouteData` (any record), `MatchResult`.
 
 ## How it works
 
